@@ -139,4 +139,6 @@ Voices: `voices/` holds one file per line, `node test/voices.test.mjs` checks th
 src/scenes.js and it stays silent (subtitle only) until it is made again with
 `tools/voices.py`.
 
-**Not in it yet:** a public address for the game, other towns, spikes and lava.
+**Online:** GitHub Pages serves the `main` branch of the public project as it is. Commit and push to update it.
+
+**Not in it yet:** other towns, spikes and lava.
