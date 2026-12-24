@@ -1,0 +1,34 @@
+<!doctype html><meta charset="utf-8"><title>Hands</title><base href="/">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.min.js"}}</script>
+<style>body{margin:0;background:#cbb38c}canvas{display:block}div{position:absolute;font:11px monospace;color:#2b1d16}</style><canvas id="c"></canvas>
+<script type="module">
+// Hands close up, each seen from its palm, back, thumb side, little finger side, end-on and at a slant.
+// ?look=woman&side=L&only=pole,cup,fist&views=palm,back&d=0.6&light=1&cast=1&body=1. only=swat:0.4,colt:rope mixes people. Numbers (0.4) are h.fist curls. window.done = how deep fingers sit in the thing, triangles per hand.
+import * as THREE from 'three';
+import { loadAll, Human, GRIP } from '/src/human.js';
+import { rig } from '/test/people-sheets.js';
+await loadAll(); const q = new URLSearchParams(location.search), g = (k, d) => q.get(k) ?? d, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const r = new THREE.WebGLRenderer({ canvas: c, antialias: true }); r.setScissorTest(true); r.shadowMap.enabled = true; r.toneMapping = THREE.ACESFilmicToneMapping;
+const sc = new THREE.Scene(); sc.background = new THREE.Color('#d8c39c'); const sun = new THREE.DirectionalLight('#ffe2b0', 3.4); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.normalBias = 0.002; Object.assign(sun.shadow.camera, { left: -0.4, right: 0.4, top: 0.4, bottom: -0.4 }); sc.add(sun, sun.target, new THREE.HemisphereLight('#cfe0ea', '#9a7a55', 1.6));
+const mat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }), M = (geo, c) => new THREE.Mesh(geo, mat(c)), rod = (a, b, h, c, n = 14) => M(new THREE.CylinderGeometry(a, b, h, n), c);
+const things = { // name: [grip, thing, radius]
+  notes: ['pinch', () => { const g = new THREE.Group(); for (let i = -1; i < 2; i++) { const m = M(new THREE.BoxGeometry(0.062, 0.15, 0.0008), '#8fa679'); m.position.set(0, 0.045, i * 0.0012); m.rotation.z = i * 0.12; g.add(m); } return g; }],
+  rope: ['pole', () => rod(0.02, 0.02, 0.4, '#a67c52')], dog: ['stick', () => { const g = new THREE.Group(), a = rod(0.024, 0.024, 0.13, '#b5702f'), b = rod(0.005, 0.005, 0.16, '#f3e2c0', 6); a.position.y = 0.12; b.position.y = 0.0; g.add(a, b); return g; }],
+  wheel: ['pole', () => { const m = M(new THREE.TorusGeometry(0.19, 0.015, 8, 30), '#2f2f2c'); m.position.x = 0.19; const g = new THREE.Group(); g.add(m); return g; }],
+  point: ['', () => null], cup: ['cup', () => rod(0.041, 0.038, 0.11, '#e9dcc4', 16)], flat: ['flat', () => null], link: ['link', () => rod(0.038, 0.034, 0.3, '#a63d2f', 12)],
+}; for (const g of ['pinch', 'pole', 'stick']) things[g] = things[{ pinch: 'notes', pole: 'rope', stick: 'dog' }[g]];
+const VIEW = { palm: [1, 0, 0], back: [-1, 0, 0], thumb: [0, 0, 1], little: [0, 0, -1], end: [0, 1, 0.001], slant: [-0.6, 0.55, 0.65], under: [0.6, 0.3, 0.7] };
+window.show = (o = {}) => {
+  document.querySelectorAll('div').forEach((x) => x.remove()); const look = o.look || g('look', 'farmer'), S = o.side || g('side', 'L'), k = S === 'L' ? 1 : -1, names = String(o.only || g('only', '0,0.4,1.25,notes,rope,cup,flat,link')).split(','), views = (o.views || g('views', 'palm,back,thumb,end,slant')).split(','), D = +(o.d || g('d', 0.62)), W = innerWidth, H = innerHeight, w = W / views.length, h = H / names.length, rep = {}; r.setSize(W, H);
+  names.forEach((full, i) => {
+    const [n, person = look] = full.split(':').reverse(), T = things[n], m = new Human(person, { light: !!(o.light ?? g('light')), cast: !!g('cast') }); sc.add(m.root); if (T?.[0]) m.grip(S, T[0]); else m.fist(S, T ? 1.25 : +n); if (n === 'point') for (const [b, p, q] of m.home) if (b.name.startsWith('Index') && b.name.endsWith(S)) { b.quaternion.copy(q); b.position.copy(p); } const s = { pelvis: [0, m.crotch.y, 0], ankleL: [0.1, 0.075, 0], ankleR: [-0.1, 0.075, 0], handL: [0.26, 0.85, 0.08], handR: [-0.26, 0.85, 0.08], [`hand${S}`]: [k * 0.2, 1.1, 0.4], [`handDir${S}`]: [0, 0, 1], [`palm${S}`]: [-k, 0, 0] };
+    m.strike(rig(m, { x: 0, y: 0, z: 0, yaw: 0 }, s), 0.01); const at = T?.[0] ? m.holdOf(S, T[0]) : null, t = T?.[1](); if (t) { t.position.copy(at.p); t.quaternion.copy(at.q); t.traverse((x) => { if (x.isMesh) x.castShadow = x.receiveShadow = true; }); sc.add(t); }
+    let count = 0, deep = 0, who = ''; m.m.skeleton.update(); const inv = at?.q.clone().invert(), v = V(), G = at && GRIP[T[0]]; for (const x of m.m.meshes) if (x.isSkinnedMesh) { const a = x.geometry.attributes, N = (u) => m.m.skeleton.bones[a.skinIndex.getX(u)].name; for (let u = 0; u < a.position.count; u++) { const b = N(u); if (!/Index|Middle|Ring|Pinky|Thumb|Wrist/.test(b) || !b.endsWith(S)) continue; count++; if (!t) continue;
+      v.fromBufferAttribute(a.position, u); x.applyBoneTransform(u, v); v.applyMatrix4(x.matrixWorld).sub(at.p).applyQuaternion(inv); let e = 0; if (T[0] === 'pinch') { const th = /Thumb/.test(b), on = Math.abs(v.x) < 0.031 && v.y > -0.03 && v.y < 0.12 && Math.abs(v.z) < 0.03 && !/Wrist|1/.test(b); e = on ? (th ? v.z + 0.002 : 0.002 - v.z) : 0; } else e = Math.abs(v.y) < 0.055 ? G.r - Math.hypot(v.x, v.z) : 0; if (e > deep) { deep = e; who = b; } } } rep[full] = `${(deep * 1000).toFixed(1)} mm ${who} ${Math.round(count / 3)} tris`;
+    const A = m.limb[S], up = V().crossVectors(A.pv, A.hd).multiplyScalar(k).normalize(), f = m.points[`wrist${S}`].clone().addScaledVector(A.hd, 0.07 * m.sc);
+    views.forEach((nm, j) => { const e = VIEW[nm], cam = new THREE.PerspectiveCamera(24, w / h, g('body') ? 0.02 : D - 0.2, g('body') ? 9 : D + 0.17), dir = V().addScaledVector(A.pv, e[0]).addScaledVector(A.hd, e[1]).addScaledVector(up, e[2]).normalize(); cam.up.copy(nm === 'end' ? up : nm === 'slant' || nm === 'under' ? V(0, 1, 0) : nm === 'thumb' || nm === 'little' ? V().copy(A.pv).negate() : up); cam.position.copy(f).addScaledVector(dir, D); cam.lookAt(f); const side = V().setFromMatrixColumn(cam.matrixWorld, 0); cam.updateMatrixWorld(); side.setFromMatrixColumn(cam.matrixWorld, 0); sun.position.copy(f).addScaledVector(dir, 1.2).addScaledVector(side, -1.1).addScaledVector(cam.up, 1.5); sun.target.position.copy(f); r.setViewport(j * w, H - (i + 1) * h, w, h); r.setScissor(j * w, H - (i + 1) * h, w, h); r.render(sc, cam); });
+    const L = document.createElement('div'); L.style.cssText = `left:4px;top:${i * h + 3}px`; L.textContent = `${person} ${n}`; document.body.append(L); m.dispose(); t?.removeFromParent();
+  }); return (window.done = rep);
+};
+show();
+</script>

@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><title>Crowd in the arena</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.min.js"}}</script>
+<style>body{margin:0}canvas{display:block}</style><canvas id="c"></canvas>
+<script type="module">
+// The real arena with crowd and staff. ?cam=x,y,z,lx,ly,lz&fov=44&hype=.2&wince=0&cocky=0&t=3&q=high&fallen=1&open=1
+import * as THREE from 'three';
+import { loadAll } from '../src/human.js';
+import { buildArena } from '../src/world.js';
+import { Crowd } from '../src/crowd.js';
+import { GateMan, Clown, Rail } from '../src/staff.js';
+const q = new URLSearchParams(location.search), g = (k, d) => +(q.get(k) ?? d), _f = window.fetch; window.fetch = (u) => _f('../' + u); await loadAll(); const V = (...a) => new THREE.Vector3(...a), quality = q.get('q') || 'high';
+const r = new THREE.WebGLRenderer({ canvas: c, antialias: true }); r.setSize(innerWidth, innerHeight); r.toneMapping = THREE.NeutralToneMapping; r.shadowMap.enabled = true;
+const s = new THREE.Scene(); let t0 = performance.now(); const arena = buildArena(s, { quality }), t1 = performance.now(), crowd = new Crowd(s, arena.seats, { quality, spots: [arena.boothSpot, ...(arena.deckSpots || [])].filter(Boolean) }), t2 = performance.now(), gate = new GateMan(s, arena), clown = new Clown(s), june = new Rail(s, arena), t3 = performance.now();
+const k = (q.get('cam') || '-2.6,1.7,6.6,-6.7,1.2,0').split(',').map(Number), cam = new THREE.PerspectiveCamera(g('fov', 38), innerWidth / innerHeight, 0.1, 400); cam.position.set(k[0], k[1], k[2]); cam.lookAt(k[3], k[4], k[5]); const bull = V(g('bx', 0), 1, g('bz', 0));
+arena.sun.follow(V(g('sx', bull.x), 0, g('sz', bull.z)));
+const step = (dt) => { arena.tick?.(dt, bull); crowd.update(dt, { hype: g('hype', 0.2), eye: bull, wince: g('wince', 0), cocky: g('cocky', 0) }); gate.tick(dt, bull); clown.tick(dt, { bull, fallen: q.has('fallen') ? V(-1, 0, -2) : null }); june.tick(dt, { balance: g('bal', 0.6), qualified: q.has('win'), fallen: q.has('fallen'), look: bull }); };
+if (q.has('open')) gate.open(); for (let i = 0; i < g('t', 3) * 60; i++) step(1 / 60);
+let last = performance.now(); const loop = (n) => { requestAnimationFrame(loop); step(q.has('still') ? 0 : Math.max(0, Math.min(0.05, (n - last) / 1000))); last = n; r.render(s, cam); }; loop(last);
+Object.assign(window, { crowd, gate, clown, june, arena, stat: () => { crowd.group.visible = false; r.render(s, cam); const a = { ...r.info.render }; crowd.group.visible = true; r.render(s, cam); const b = r.info.render; const T = performance.now(); for (let i = 0; i < 60; i++) crowd.update(1 / 60, { hype: 1, eye: bull }); return { arenaMs: t1 - t0, crowdMs: t2 - t1, staffMs: t3 - t2, people: crowd.people.length, crowdCalls: b.calls - a.calls, crowdTris: b.triangles - a.triangles, calls: b.calls, tris: b.triangles, cpuPerFrameMs: (performance.now() - T) / 60, seats: arena.seats.length }; } });
+</script>

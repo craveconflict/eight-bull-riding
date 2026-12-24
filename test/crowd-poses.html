@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>Crowd: pose sheet on full rigs</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.min.js"}}</script>
+<style>body{margin:0}canvas{display:block}b{position:absolute;font:12px monospace;color:#2b1d16}</style><canvas id="c"></canvas>
+<script type="module">
+// ?who=farmer&view=front|side|q   every pose on the full rig, on a bench. &set=rail: at the fence. &set=e: the sheets of cast member e. &only=yay1,yay2
+import * as THREE from 'three';
+import { loadAll, Human } from '../src/human.js';
+import { SHEET, REST, RAIL, FOLK, sheet } from '../src/crowd.js';
+const q = new URLSearchParams(location.search), _f = window.fetch; window.fetch = (u) => _f('../' + u); await loadAll();
+const set = q.get('set'), rail = set === 'rail', one = FOLK.find((f) => f.id === set), all = rail ? { ...RAIL } : one ? { ...one.sheets } : { ...REST, ...SHEET }; if (!set) { delete all.rest; delete all.rest2; } const names = (q.get('only')?.split(',') || Object.keys(all)).filter((n) => all[n]), cols = +(q.get('cols') || Math.min(5, names.length)), rows = Math.ceil(names.length / cols), W = innerWidth, H = innerHeight, w = W / cols, h = H / rows;
+const r = new THREE.WebGLRenderer({ canvas: c, antialias: true }); r.setSize(W, H); r.setScissorTest(true); r.toneMapping = THREE.NeutralToneMapping;
+const s = new THREE.Scene(); s.background = new THREE.Color('#d8c39c'); const l = new THREE.DirectionalLight('#ffe2b0', 3.4); l.position.set(-5, 6, 6); s.add(l, new THREE.HemisphereLight('#cfe0ea', '#9a7a55', 1.6));
+const wood = new THREE.MeshStandardMaterial({ color: '#8a6442', flatShading: true }), bx = (y, z, d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.05, d), wood); m.position.set(0, y - 0.025, z); s.add(m); }; if (rail) { for (const [y, h] of [[1.445, 0.2], [1.1, 0.17], [0.72, 0.17], [0.325, 0.17]]) { const m = new THREE.Mesh(new THREE.BoxGeometry(2, h, 0.05), wood); m.position.set(0, y - (y > 1.2 ? 0 : h / 2), 0.24); s.add(m); } } else { bx(0, 0, 0.3); bx(-0.45, 0.42, 0.45); }
+const man = new Human(q.get('who') || one?.look || 'farmer', { hatless: q.has('hatless') }); s.add(man.root); man.fist('L', 0.5); man.fist('R', 0.5);
+const cam = new THREE.PerspectiveCamera(24, w / h, 0.1, 100), a = { front: 0, side: 1.57, q: 0.7, back: 3.6 }[q.get('view') || 'q']; const Y0 = rail ? 1.55 : 0.38, D = rail ? 4 : 4.6; cam.position.set(Math.sin(a) * D, Y0 + 0.52, 0.2 + Math.cos(a) * D); cam.lookAt(0, Y0, 0.2); man.floor = rail ? -9 : -0.433;
+names.forEach((n, i) => { man.pose(sheet(all[n])); const x = (i % cols) * w, y = H - (Math.floor(i / cols) + 1) * h; r.setViewport(x, y, w, h); r.setScissor(x, y, w, h); r.render(s, cam); const e = document.createElement('b'); e.textContent = n; e.style.cssText = `left:${x + 5}px;top:${H - y - h + 4}px`; document.body.append(e); });
+</script>

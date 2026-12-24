@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8"><title>Pose sheet</title><base href="/">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.min.js"}}</script>
+<style>body{margin:0;background:#cbb38c}canvas{display:block}</style><canvas id="c"></canvas>
+<script type="module">
+// Contact sheet: ?bull=biscuit&outfit=farmer&grip=rope&view=side|front|back&from=2&step=0.075&n=15&fall=1
+import * as THREE from 'three';
+import { createRide, DT } from '/src/sim.js';
+import { loadAll, Human, Bull, Rider, Ragdoll } from '/src/actors.js';
+const q = new URLSearchParams(location.search), g = (k, d) => q.get(k) ?? d;
+await loadAll();
+const n = +g('n', 15), cols = +g('cols', 5), rows = Math.ceil(n / cols), W = innerWidth, H = innerHeight, r = new THREE.WebGLRenderer({ canvas: c, antialias: true });
+r.setSize(W, H); r.setScissorTest(true); r.shadowMap.enabled = true;
+const sc = new THREE.Scene(); sc.background = new THREE.Color('#d8c39c');
+const sun = new THREE.DirectionalLight('#ffe2b0', 3.2); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 }); sc.add(sun, sun.target, new THREE.HemisphereLight('#cfe0ea', '#9a7a55', 1.6));
+const fl = new THREE.Mesh(new THREE.CircleGeometry(40, 32).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#b98b5e' })); fl.receiveShadow = true; sc.add(fl);
+const ride = createRide({ bull: g('bull', 'biscuit'), seed: +g('seed', 3), grip: g('grip', 'rope') }), s = ride.s;
+const bull = new Bull(g('bull', 'biscuit')).addTo(sc), man = new Human(g('outfit', 'farmer'), { cast: !!g('cast') }); sc.add(man.root); const rider = new Rider(man);
+const cam = new THREE.PerspectiveCamera(32, (W / cols) / (H / rows), 0.1, 100);
+let shot = 0, rag = null, nextT = +g('from', 2); const bad = [];
+const key = (v) => (Math.abs(v) < 0.08 ? 0 : -Math.sign(v));
+for (let i = 0; shot < n && i < 6000; i++) {
+  const t = i * DT;
+  if (!s.over) { ride.step({ f: key(s.A + s.Av * 0.2), s: key(s.B + s.Bv * 0.2), squeeze: Math.abs(s.B) > 0.5 }); if (g('fall') && t >= nextT) ride.finish('front'); }
+  if (g('arm')) s.arm = +g('arm') * Math.max(0, Math.sin(t * 5)); if (g('save')) s.save = Math.max(0, Math.sin(t * 5)); bull.update(s, DT);
+  if (s.over && !rag) rag = window.rag = new Ragdoll(man, new THREE.Vector3(...s.seatVel).add(new THREE.Vector3(Math.cos(s.psi) * 2.5, 2.5, -Math.sin(s.psi) * 2.5)), new THREE.Vector3(Math.sin(s.psi) * 3, 1, Math.cos(s.psi) * -3), rider.j);
+  if (rag) rag.update(DT); else rider.update(s, bull, DT);
+  for (const k in man.points) if (!isFinite(man.points[k].x)) bad.push(k + '@' + t.toFixed(2));
+  if (t >= nextT) {
+    const cx = shot % cols, cy = Math.floor(shot / cols), w = W / cols, h = H / rows, m = rag || g('me') ? man.points.pelvis : new THREE.Vector3(s.x, 1.35, s.z);
+    const a = s.psi + ({ side: -Math.PI / 2, front: -0.5, back: Math.PI + 0.6, left: Math.PI / 2 }[g('view', 'side')]);
+    cam.position.set(m.x + Math.cos(a) * +g('d', 7), +g('y', 1.7), m.z - Math.sin(a) * +g('d', 7)); cam.lookAt(m.x, +g('ly', 1.35), m.z);
+    sun.position.set(m.x - 4, 8, m.z + 5); sun.target.position.copy(m);
+    r.setViewport(cx * w, H - (cy + 1) * h, w, h); r.setScissor(cx * w, H - (cy + 1) * h, w, h); r.render(sc, cam);
+    const L = document.createElement('div'); L.style.cssText = `position:absolute;left:${cx * w + 6}px;top:${cy * h + 4}px;font:12px monospace;color:#2b1d16`; L.textContent = `t${t.toFixed(2)} p${s.phase.toFixed(2)} ${s.move.name} pitch${(s.pitch * 57.3).toFixed(0)} A${(s.A * 57.3).toFixed(0)} B${(s.B * 57.3).toFixed(0)}`; document.body.append(L);
+    shot++; nextT += +g('step', 0.075);
+  }
+}
+window.done = { shots: shot, bad: bad.slice(0, 5), seatTop: bull.seatTop, impact: rag?.impact, info: r.info.render };
+</script>

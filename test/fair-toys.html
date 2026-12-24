@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><title>Toys</title><base href="/">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.min.js"}}</script>
+<style>body{margin:0;background:#000}canvas{display:block}b{position:absolute;font:12px monospace;color:#fff;text-shadow:0 1px 2px #000}</style><canvas id="c"></canvas>
+<script type="module">
+// ?ids=a,b  &views=front,34,side,back  &cols=10  &zoom=1
+import * as THREE from 'three';
+import { toy, TOYS } from '/src/toys.js';
+const q = new URLSearchParams(location.search), ids = q.get('ids')?.split(',') || TOYS, views = (q.get('views') || 'front,34').split(','), zoom = +(q.get('zoom') || 1), cols = +(q.get('cols') || ids.length);
+const r = new THREE.WebGLRenderer({ canvas: c, antialias: true }); r.setSize(innerWidth, innerHeight); r.setScissorTest(true); r.shadowMap.enabled = true; r.toneMapping = THREE.NeutralToneMapping;
+const H = { button: 0.075, sock: 0.31, potato: 0.17, duck: 0.17, frog: 0.31, bear: 0.4, pony: 0.3, goose: 0.4, llama: 0.71, gerald: 1.24 }, cells = views.flatMap((v) => ids.map((id) => [id, v])), rows = Math.ceil(cells.length / cols), w = innerWidth / cols, h = innerHeight / rows, info = {}, draws = [];
+cells.forEach(([id, v], i) => {
+  const s = new THREE.Scene(); s.background = new THREE.Color('#7a5a42'); const S = H[id], l = new THREE.DirectionalLight('#ffd9a0', 3.5); l.position.set(-5, 6, 6).multiplyScalar(S); l.castShadow = true; l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -0.0006; l.shadow.normalBias = 0.03 * S; Object.assign(l.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 0.01, far: 20 }); const rim = new THREE.DirectionalLight('#ffb27a', 0.7); rim.position.set(8, 4, -8); s.add(l, rim, new THREE.HemisphereLight('#c9dfee', '#b98d62', 1.75));
+  const f = new THREE.Mesh(new THREE.CircleGeometry(S * 3, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#a87c52' })); f.receiveShadow = true; const t0 = performance.now(), t = toy(id); s.add(f, t); if (!info[id]) { let n = 0, d = 0; t.traverse((o) => { if (o.isMesh) { n += o.geometry.attributes.position.count / 3; d++; } }); const b = new THREE.Box3().setFromObject(t); info[id] = [n, d, Math.round(performance.now() - t0) + 'ms', b.min.y.toFixed(3), b.max.y.toFixed(3)].join(' '); }
+  const a = { front: 0, 34: -0.7, side: -1.57, r34: 0.7, back: Math.PI }[v] || 0, D = (S * 3.6) / zoom * Math.max(1, h / w), cam = new THREE.PerspectiveCamera(20, w / h, S * 0.1, S * 40); cam.position.set(Math.sin(a) * D, S * 0.75, Math.cos(a) * D); cam.lookAt(0, S * +(q.get('y') || 0.5), 0);
+  const x = (i % cols) * w, y = innerHeight - (Math.floor(i / cols) + 1) * h; draws.push(() => { r.setViewport(x, y, w, h); r.setScissor(x, y, w, h); r.render(s, cam); }); const L = document.createElement('b'); L.style.cssText = `left:${x + 4}px;top:${Math.floor(i / cols) * h + 3}px`; L.textContent = id; document.body.append(L);
+});
+const all = () => draws.forEach((d) => d()); all(); setTimeout(all, 700); setTimeout(all, 1500); // photo tiles arrive late
+window.info = info;
+</script>

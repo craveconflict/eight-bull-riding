@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>Staff</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.min.js"}}</script>
+<style>body{margin:0}canvas{display:block}b{position:absolute;font:12px monospace;color:#fff;text-shadow:0 1px 2px #000}</style><canvas id="c"></canvas>
+<script type="module">
+// Contact sheet over time. ?who=gate|clown|rail&from=0&step=0.15&n=12&cols=4&at=1 (open/fall/buzzer time)&cam=x,y,z,lx,ly,lz (relative to them with rel=1)
+import * as THREE from 'three';
+import { loadAll } from '../src/human.js';
+import { buildArena } from '../src/world.js';
+import { GateMan, Clown, Rail } from '../src/staff.js';
+const q = new URLSearchParams(location.search), g = (k, d) => +(q.get(k) ?? d), who = q.get('who') || 'gate', _f = window.fetch; window.fetch = (u) => _f('../' + u); await loadAll();
+const r = new THREE.WebGLRenderer({ canvas: c, antialias: true }); r.setSize(innerWidth, innerHeight); r.setScissorTest(true); r.toneMapping = THREE.NeutralToneMapping; r.shadowMap.enabled = true;
+const s = new THREE.Scene(), arena = buildArena(s, { quality: 'high' });
+const V = (...a) => new THREE.Vector3(...a), it = who === 'gate' ? new GateMan(s, arena) : who === 'clown' ? new Clown(s) : new Rail(s, arena), n = g('n', 12), cols = g('cols', 4), rows = Math.ceil(n / cols), w = innerWidth / cols, h = innerHeight / rows, at = g('at', 1);
+const cam = new THREE.PerspectiveCamera(g('fov', 30), w / h, 0.1, 400), k = (q.get('cam') || '-2.5,1.7,-6.5,-6.6,1.0,-1.8').split(',').map(Number), bull = V(g('bx', 2), 0, g('bz', 1)), man = V(g('mx', -1), 0.15, g('mz', -2)); const bm = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.2, 0.7), new THREE.MeshStandardMaterial({ color: '#7a4a2a' })); bm.position.y = 0.8; if (who === 'clown') s.add(bm); const mm = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.3, 0.4), new THREE.MeshStandardMaterial({ color: '#3e5c76' })); mm.position.copy(man); if (who === 'clown') s.add(mm);
+let t = 0, shot = 0, next = g('from', 0); const log = [], feet = [];
+while (shot < n && t < 60) {
+  const dt = 1 / 60; t += dt;
+  if (who === 'gate') { if (t >= at) it.open(); it.tick(dt); }
+  if (who === 'clown') { const fall = t >= at; if (fall && it.mode !== 'ready') { const d = V().copy(it.pos).sub(bull).setY(0), L = d.length(); if (L > 2) bull.addScaledVector(d.normalize(), dt * g('chase', 2.6)); } it.tick(dt, { bull, fallen: fall ? man : null, riding: !fall }); bm.position.x = bull.x; bm.position.z = bull.z; }
+  if (who === 'rail') it.tick(dt, { balance: q.has('bal') ? g('bal', 1) : t < 2 ? 0.8 : t < 4 ? 0.5 : 0.2, qualified: q.has('win') && t > at, fallen: q.has('fall') && t > at, look: V(0, 1.2, 0) });
+  if (t >= next) { const cx = shot % cols, cy = Math.floor(shot / cols), y = innerHeight - (cy + 1) * h, o = q.has('rel') ? [it.b.x, 0, it.b.z] : [0, 0, 0]; cam.position.set(k[0] + o[0], k[1], k[2] + o[2]); cam.lookAt(k[3] + o[0], k[4], k[5] + o[2]); arena.sun.follow(V(it.b.x, 0, it.b.z)); r.setViewport(cx * w, y, w, h); r.setScissor(cx * w, y, w, h); r.render(s, cam);
+    const e = document.createElement('b'); e.textContent = `${t.toFixed(2)} ${it.mode}`; e.style.cssText = `left:${cx * w + 5}px;top:${cy * h + 4}px`; document.body.append(e); log.push([+t.toFixed(2), it.mode, +it.b.x.toFixed(2), +it.b.z.toFixed(2)]); shot++; next += g('step', 0.15); }
+}
+window.log = log;
+</script>

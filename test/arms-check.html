@@ -1,0 +1,83 @@
+<!doctype html><meta charset="utf-8"><title>Arm check</title><base href="/">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.min.js"}}</script><style>body{font:12px monospace;background:#efe6d2;color:#2b1d16}td,th{padding:1px 7px;text-align:right}.bad{color:#b0281c;font-weight:700}</style><div id="out">measuring</div>
+<script type="module">
+// Arms in numbers, taken from the skinned corners as they are drawn. ?who=woman,colt&pose=hang,walk
+// window.done = { faults: { what: [how many, worst first...] }, who: { woman: { what: worst } }, tris }
+import * as THREE from 'three';
+import { loadAll, Human } from '/src/actors.js';
+import { V, Q, WHO, POSES, strike, topo, skinned, turnOf } from '/test/arms-cast.js';
+const q = new URLSearchParams(location.search), who = (q.get('who') || Object.keys(WHO).join()).split(','), poses = q.get('pose')?.split(',') || POSES, DEG = 180 / Math.PI, t0 = performance.now(), clamp = THREE.MathUtils.clamp;
+// what, the numbers it may have, how it is written
+const LIMIT = {
+  'pinch, share of its neighbours': [0.7, 99], 'wrist wide / forearm wide': [0.55, 0.85], 'hand beside the arm, mm': [-999, 8], 'elbow left when bent': [0.75, 99], 'hand long / forearm long': [0.62, 0.85],
+  'upper arm / forearm': [1, 1.35], 'shoulder to wrist, m (man)': [0.44, 0.54], 'shoulder to wrist, m (woman)': [0.41, 0.49], 'hanging fingertips, hip 0 to mid-thigh 1': [0, 1],
+  'elbow folded, deg': [-999, 147], 'wrist bent, deg': [-999, 62], 'forearm twisted, deg': [-999, 92], 'elbow points in': [-999, 0.35], 'elbow points up': [-999, 0.5], 'arm in chest, mm': [-999, 15], 'arm in head, mm': [-999, 10], 'hand in his arm, mm': [-999, 8], 'hand off his arm, mm': [-999, 12], 'sleeve gap, mm': [-999, 6], 'hole in the skin, mm': [-999, 3],
+};
+const faults = {}, table = {}, tris = {}; let count = 0;
+function seen(w, what, v, where) { const [lo, hi] = LIMIT[what]; if (!isFinite(v)) v = -1e4; const bad = v < lo || v > hi, far = Math.max(lo - v, v - hi), r = (table[w] ||= {}), o = r[what]; count++; if (!o || far > o.far) r[what] = { far, v: +v.toFixed(/mm|deg/.test(what) ? 0 : 2), where, bad }; if (bad) (faults[what] ||= []).push([far, `${w} ${where} ${v.toFixed(2)}`]); }
+
+// ---------- one slice through the arm ----------
+const hull = (P) => { P.sort((a, b) => a[0] - b[0] || a[1] - b[1]); const half = (L) => { const o = []; for (const p of L) { while (o.length > 1 && (o[o.length - 1][0] - o[o.length - 2][0]) * (p[1] - o[o.length - 2][1]) - (o[o.length - 1][1] - o[o.length - 2][1]) * (p[0] - o[o.length - 2][0]) <= 0) o.pop(); o.push(p); } o.pop(); return o; }; return half(P).concat(half(P.slice().reverse())); };
+// where the plane (o, n) cuts triangles built between x0 and x1 metres down the arm. e1, e2 lie in the plane
+function slice(tr, pos, o, n, e1, e2, x0, x1, ok) {
+  const P = []; let cloth = 0; for (let i = 0; i < tr.length; i++) { const t = tr[i]; if (t.x < x0 || t.x > x1 || (ok && !ok(t))) continue; const p = pos[i], d = p.map((v) => (v.x - o.x) * n.x + (v.y - o.y) * n.y + (v.z - o.z) * n.z); for (let a = 0; a < 3; a++) { const b = (a + 1) % 3; if (d[a] > 0 === d[b] > 0) continue; const k = d[a] / (d[a] - d[b]), v = V().lerpVectors(p[a], p[b], k).sub(o); P.push([v.dot(e1), v.dot(e2)]); if (!t.skin) cloth++; } }
+  if (P.length < 3) return null; const h = hull(P); let A = 0, cx = 0, cy = 0; h.forEach((a, i) => { const b = h[(i + 1) % h.length], c = a[0] * b[1] - b[0] * a[1]; A += c / 2; cx += (a[0] + b[0]) * c; cy += (a[1] + b[1]) * c; }); if (A < 1e-7) return null;
+  const w = Array.from({ length: 12 }, (_, i) => { const c = Math.cos((i / 12) * Math.PI), s = Math.sin((i / 12) * Math.PI); let lo = 9, hi = -9; for (const p of h) { const v = p[0] * c + p[1] * s; lo = Math.min(lo, v); hi = Math.max(hi, v); } return hi - lo; });
+  return { A, w, cloth: cloth > P.length * 0.3, wide: Math.max(...w), thin: Math.min(...w), c: V().copy(o).addScaledVector(e1, cx / 6 / A).addScaledVector(e2, cy / 6 / A) };
+}
+function arm(h, T, i) {
+  const s = 'LR'[i], pos = skinned(h, T, T.arm[i]), B = (n) => h.worldOf(`${n}.${s}`), S = B('UpperArm'), E = B('LowerArm'), W = B('Wrist'), K = B('Middle2'), u = V().copy(E).sub(S), f = V().copy(W).sub(E), d = V().copy(K).sub(W), L = [u.length(), f.length(), d.length()]; u.normalize(); f.normalize(); d.normalize();
+  const R = T.axis[i], ax = V().copy(R[2]).sub(R[0]).normalize(), X = R.map((p) => V().copy(p).sub(R[0]).dot(ax)), tr = T.arm[i], P = [S, E, W, K], dirs = [u, f, d];
+  // a point m metres before (-) or after a joint, the way the arm runs there, and where on the straight arm that is
+  const frame = (seg, m) => { const o = V().copy(P[seg]).addScaledVector(dirs[seg], m * L[seg]), n = dirs[seg].clone(); for (const [j, a, b] of [[1, u, f], [2, f, d]]) { const e = V().copy(o).distanceTo(P[j]), near = 0.055; if (e < near && (seg === j || seg === j - 1)) { const w = 0.5 + 0.5 * (seg === j ? 1 : -1) * (e / near); n.copy(a).multiplyScalar(1 - w).addScaledVector(b, w).normalize(); } } return { o, n, x: X[seg] + (X[seg + 1] - X[seg]) * m }; };
+  let e1 = V().crossVectors(u, V(0.31, 0.2, 0.93)).normalize(); const at = (F, ok, r = 0.055) => { e1.addScaledVector(F.n, -e1.dot(F.n)).normalize(); return slice(tr, pos, F.o, F.n, e1, V().crossVectors(F.n, e1), F.x - r, F.x + r, ok); };
+  return { s, pos, S, E, W, K, u, f, d, L, frame, at, tr, X };
+}
+const palm = (t) => t.part !== 't', flat = (t) => !/[ft]/.test(t.part); // without the thumb, and without curled fingers
+
+// ---------- where the body is ----------
+const torso = (h, T, near) => { // widest skin or cloth round the spine, 12 heights by 20 directions, now
+  const lot = near.filter((t) => /Hips|Abdomen|Torso|Chest|Body/.test(t.bone)), pos = skinned(h, T, lot), q = turnOf(h, 'Chest').invert(), A = h.worldOf('Hips'), N = h.worldOf('Neck'), ax = V().copy(N).sub(A), len = ax.length(); ax.normalize(); const fw = V(0, 0, 1).applyQuaternion(q.clone().invert()); fw.addScaledVector(ax, -fw.dot(ax)).normalize(); const sd = V().crossVectors(ax, fw), g = Array.from({ length: 12 }, () => new Float32Array(20)); const cyl = (p) => { const v = V().copy(p).sub(A), y = v.dot(ax) / len, a = v.dot(sd), b = v.dot(fw) + 0.0; return [y, Math.atan2(a, b), Math.hypot(a, b)]; };
+  for (const p of pos) for (const v of p.concat([V().add(p[0]).add(p[1]).add(p[2]).multiplyScalar(1 / 3)])) { const [y, a, r] = cyl(v), j = Math.floor(y * 12), i = Math.floor((a / 6.2832 + 0.5) * 20) % 20; if (j >= 0 && j < 12) g[j][i] = Math.max(g[j][i], r); }
+  return (p) => { const [y, a, r] = cyl(p), j = Math.floor(y * 12), i = Math.floor((a / 6.2832 + 0.5) * 20) % 20; if (j < 0 || j > 10) return -1; const n = [g[j][i], g[j][(i + 1) % 20], g[j][(i + 19) % 20]].filter((x) => x); return n.length ? Math.min(...n) - r : -1; };
+};
+const skull = (h, T) => { const lot = T.body.filter((t) => t.bone === 'Head' && !t.hat), pos = skinned(h, T, lot), q = turnOf(h, 'Head').invert(), c = h.worldOf('Head').add(V(0, 0.12, 0.02).multiplyScalar(h.sc).applyQuaternion(q.clone().invert())), g = Array.from({ length: 8 }, () => new Float32Array(16)), sph = (p) => { const v = V().copy(p).sub(c).applyQuaternion(q), r = v.length(); return [Math.min(7, Math.floor(((v.y / r + 1) / 2) * 8)), Math.floor((Math.atan2(v.x, v.z) / 6.2832 + 0.5) * 16) % 16, r]; };
+  for (const p of pos) for (const v of p) { const [j, i, r] = sph(v); g[j][i] = Math.max(g[j][i], r); } return (p) => { const [j, i, r] = sph(p); return j && g[j][i] ? Math.min(g[j][i], g[j][(i + 1) % 16] || 9, g[j][(i + 15) % 16] || 9) - r : -1; }; };
+
+// ---------- edges that hang open: asked once, on the person as built ----------
+function edges(w, T) {
+  const E = new Map(), put = (t) => t.id.forEach((a, k) => { const b = t.id[(k + 1) % 3]; if (a === b) return; const key = a < b ? `${a},${b}` : `${b},${a}`; E.has(key) ? E.set(key, 0) : E.set(key, { t, a: t.p[k], b: t.p[(k + 1) % 3], ids: [a, b] }); }); T.tris.forEach(put);
+  const tri = new THREE.Triangle(), o = V(); for (const i of [0, 1]) { const X = T.axis[i].map((p) => Math.abs(p.x - T.axis[i][0].x)), box = T.arm[i].map((t) => V().add(t.p[0]).add(t.p[1]).add(t.p[2]).multiplyScalar(1 / 3)); let gap = 0, hole = 0, gx = 0, hx = 0;
+    for (const e of E.values()) { if (!e || e.t.on !== i || e.t.x < 0.07) continue; const m = V().copy(e.a).add(e.b).multiplyScalar(0.5); let near = 9, cloth = 9; T.arm[i].forEach((t, n) => { if (t === e.t || t.id.includes(e.ids[0]) || t.id.includes(e.ids[1]) || box[n].distanceTo(m) > 0.09) return; const d = tri.set(...t.p).closestPointToPoint(m, o).distanceTo(m); near = Math.min(near, d); if (!t.skin) cloth = Math.min(cloth, d); });
+      const x = e.t.x / X[2]; if (near > 8) continue; if (!e.t.skin) { if (near > gap) { gap = near; gx = x; } } else if (cloth > 0.02 && near > hole) { hole = near; hx = x; } }
+    seen(w, 'sleeve gap, mm', gap * 1000, `${'LR'[i]} at ${gx.toFixed(2)} of the arm`); seen(w, 'hole in the skin, mm', hole * 1000, `${'LR'[i]} at ${hx.toFixed(2)} of the arm`); }
+}
+
+const straight = {}; // elbow area and hand length with the arm out, per person and side
+function measure(w, h, T, name, o) {
+  const cq = turnOf(h, 'Chest'), ci = cq.clone().invert(), all = [0, 1].map((i) => arm(h, T, i)), inBody = torso(h, T, T.body), inHead = skull(h, T), p2 = o.others?.[0], T2 = p2 && topo(p2), body2 = p2 && torso(p2, T2, T2.body);
+  for (const s of o.sides || ['L', 'R']) { const i = s === 'L' ? 0 : 1, k = i ? -1 : 1, A = all[i], id = `${name} ${s}`; if (o.link && s !== o.sides[0]) continue;
+    // 40 slices, shoulder to knuckles, each held against the ones a twentieth and a tenth of the arm away
+    const total = A.L[0] + A.L[1] + A.L[2], cut = []; for (let n = 0; n < 40; n++) { let m = ((n + 0.5) / 40) * total, seg = 0; while (seg < 2 && m > A.L[seg]) m -= A.L[seg++]; cut.push({ ...A.at(A.frame(seg, m / A.L[seg]), flat), m: ((n + 0.5) / 40) * total }); }
+    let pin = [9, 0]; for (let n = 6; n < 38; n++) for (const g of [2, 4]) { const a = cut[n - g], b = cut[n], c = cut[n + g]; if (n - g < 4 || !a?.w || !b.w || !c?.w || a.cloth !== b.cloth || b.cloth !== c.cloth) continue; // skin beside a sleeve is no pinch
+      for (let q = 0; q < 12; q++) { const v = (2 * b.w[q]) / (a.w[q] + c.w[q]); if (v < pin[0]) pin = [v, b.m / total]; } } seen(w, 'pinch, share of its neighbours', pin[0], `${id} at ${pin[1].toFixed(2)}`);
+    if (q.get('debug') === id) (window.log ||= []).push(...[...Array(26)].map((_, n) => { const seg = n < 8 ? 0 : n < 18 ? 1 : 2, m = seg === 0 ? n / 8 : seg === 1 ? (n - 8) / 10 : (n - 18) / 8, x = A.at(A.frame(seg, m)); return `${seg}:${m.toFixed(2)} ${x ? x.w.map((v) => (v * 1000).toFixed(0)).join(' ') + ' A' + (x.A * 1e4).toFixed(1) : 'none'}`; }));
+    const wrist = [[1, 0.93], [1, 0.985], [2, 0.12], [2, 0.2]].map(([a, m]) => A.at(A.frame(a, m), flat)).filter(Boolean).sort((a, b) => a.wide - b.wide)[0], fore = [0.15, 0.25, 0.35, 0.45].map((m) => A.at(A.frame(1, m))).filter(Boolean), wide = Math.max(...fore.map((c) => c.wide)); if (wrist && fore.length) seen(w, 'wrist wide / forearm wide', wrist.wide / wide / (fore[0].cloth && !wrist.cloth ? 0.85 : 1), id); // a sleeve adds about 15 percent
+    // two lines that should meet in the wrist: through the middle of the forearm, and through the middle of the palm without its thumb
+    const line = (dir, L) => { const [p, q] = L.map(([seg, m]) => A.at({ ...A.frame(seg, m), n: dir }, palm)?.c); if (!p || !q) return null; const v = V().copy(q).sub(p); return p.addScaledVector(v, V().copy(A.W).sub(p).dot(dir) / v.dot(dir)); }, a = line(A.f, [[1, 0.75], [1, 0.92]]), b = line(A.d, [[2, 0.6], [2, 0.25]]); if (a && b) seen(w, 'hand beside the arm, mm', a.distanceTo(b) * 1000, id);
+    const J = straight[w + s]; const el = A.at(A.frame(1, 0)), fold = A.u.angleTo(A.f) * DEG; if (name === 'hang') { let y = 9; for (const p of A.pos) for (const v of p) y = Math.min(y, v.y); const H = h.worldOf(`UpperLeg.${s}`).y, N = h.worldOf(`LowerLeg.${s}`).y; seen(w, 'hanging fingertips, hip 0 to mid-thigh 1', (H - y) / ((H - N) / 2), id); }
+    if (name === 'straight') { seen(w, 'upper arm / forearm', A.L[0] / A.L[1], s); seen(w, `shoulder to wrist, m (${h.lady ? 'woman' : 'man'})`, A.L[0] + A.L[1], s); let tip = 0; A.tr.forEach((t, n) => { if (t.part === 'f') for (const v of A.pos[n]) tip = Math.max(tip, V().copy(v).sub(A.W).dot(A.d)); }); straight[w + s] = { A: el?.A }; seen(w, 'hand long / forearm long', tip / A.L[1], id); } else if (fold > 40 && J?.A) seen(w, 'elbow left when bent', (el?.A || 0) / J.A, `${id} folded ${fold.toFixed(0)}`);
+    seen(w, 'elbow folded, deg', fold, id); const r = turnOf(h, `LowerArm.${s}`).invert().multiply(turnOf(h, `Wrist.${s}`)); seen(w, 'wrist bent, deg', 2 * Math.acos(Math.min(1, Math.hypot(r.x, r.w))) * DEG, id);
+    const off = V().copy(A.W).sub(A.S), dl = off.clone().normalize(), bv = V().copy(A.E).sub(A.S); bv.addScaledVector(dl, -bv.dot(dl)); if (bv.length() > 0.035) { const be = V().copy(A.u).addScaledVector(A.f, -A.u.dot(A.f)).normalize(), pn = V().crossVectors(A.f, be).multiplyScalar(-k), pv = V(0, -1, 0).applyQuaternion(turnOf(h, `Wrist.${s}`)).applyQuaternion(Q().setFromUnitVectors(V(k, 0, 0).applyQuaternion(turnOf(h, `Wrist.${s}`)), A.f)); seen(w, 'forearm twisted, deg', Math.abs(Math.atan2(V().crossVectors(pn, pv).dot(A.f), pn.dot(pv))) * DEG, id); bv.normalize().applyQuaternion(ci); if (off.applyQuaternion(ci).y < -0.12) { seen(w, 'elbow points in', -bv.x * k, id); seen(w, 'elbow points up', bv.y, id); } }
+    // corners in the ribs or the head: forearm and hand, and the upper arm once it is clear of the armpit
+    let c = [-99, ''], hd = [-99, '']; A.tr.forEach((t, n) => { if (t.part === 'u' && t.x < A.X[1] * 0.6) return; for (const v of A.pos[n]) { const d = Math.max(inBody(v), body2 ? body2(v) : -1) * 1000, e = inHead(v) * 1000; if (d > c[0]) c = [d, t.part]; if (e > hd[0]) hd = [e, t.part]; } }); const PART = { u: 'upper arm', l: 'forearm', w: 'hand', f: 'fingers', t: 'thumb' }; seen(w, 'arm in chest, mm', c[0], `${id} ${PART[c[1]] || ''}`); seen(w, 'arm in head, mm', hd[0], `${id} ${PART[hd[1]] || ''}`);
+    // a hand on somebody's arm
+    if (o.link && h.lady) { const H = arm(p2, T2, 0), r = [0.3, 0.45, 0.6, 0.75].map((m) => H.at(H.frame(1, m))?.thin / 2 || 0.03); let deep = -9, near = 9; A.tr.forEach((t, n) => { if (!/[wft]/.test(t.part)) return; for (const v of A.pos[n]) { const m = clamp(V().copy(v).sub(H.E).dot(H.f) / H.L[1], 0.3, 0.75), d = V().copy(H.E).addScaledVector(H.f, m * H.L[1]).distanceTo(v), R = r[Math.round((m - 0.3) / 0.15)]; deep = Math.max(deep, R - d); near = Math.min(near, d - R); } }); seen(w, 'hand in his arm, mm', deep * 1000, id); seen(w, 'hand off his arm, mm', near * 1000, id); }
+  }
+}
+await loadAll(); const sc = new THREE.Scene();
+for (const w of who) { const h = new Human(...WHO[w]), T = topo(h); sc.add(h.root); tris[w] = T.arm.map((a) => `${a.length} (hand ${a.filter((t) => /[wft]/.test(t.part)).length})`).join(' / '); edges(w, T); for (const p of new Set(['straight', ...poses])) strike(w, h, p, sc, (name, o) => measure(w, h, T, name, o)); h.dispose(); await new Promise((r) => setTimeout(r)); }
+const keys = Object.keys(LIMIT); for (const k in faults) { faults[k].sort((a, b) => b[0] - a[0]); faults[k] = [faults[k].length, ...faults[k].slice(0, 14).map((x) => x[1])]; }
+out.innerHTML = `<table><tr><th>worst of all poses<th>${keys.join('<th>')}<th>triangles L / R</tr>${who.map((w) => `<tr><th>${w}${keys.map((k) => { const v = table[w][k]; return v ? `<td class="${v.bad ? 'bad' : ''}" title="${v.where}">${v.v}` : '<td>'; }).join('')}<td>${tris[w]}</tr>`).join('')}</table><pre>${JSON.stringify(faults, null, 1)}</pre>`;
+window.done = { measured: count, seconds: +((performance.now() - t0) / 1000).toFixed(1), faults, who: Object.fromEntries(who.map((w) => [w, Object.fromEntries(Object.entries(table[w]).map(([k, v]) => [k, `${v.v}${v.bad ? ' BAD' : ''} ${v.where}`]))])), tris };
+</script>

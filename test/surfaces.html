@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>Surfaces</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.min.js"}}</script>
+<style>body{margin:0}canvas{display:block}b{position:absolute;font:14px monospace;color:#fff;text-shadow:0 1px 2px #000}</style><canvas id="c"></canvas>
+<script type="module">
+// Every surface on a ball, a board and an instanced post.
+import * as THREE from 'three';
+import { surface, KINDS, ready } from '../src/materials.js'; await ready;
+const col = { planks: '#8a6442', paint: '#a63d2f', dirt: '#b98b5e', sand: '#d8b07c', rock: '#b07f5c', straw: '#d9b465', canvas: '#f3e2c0', denim: '#3e5c76', cotton: '#b8483a', leather: '#7a4a2a', hide: '#b98b5e', plush: '#fbf5e9', metal: '#a63d2f', iron: '#8b8f90', rope: '#d8bf8a', plaster: '#e9d9b8', skin: '#d8a27a' };
+const r = new THREE.WebGLRenderer({ canvas: c, antialias: true }); r.setSize(innerWidth, innerHeight); r.toneMapping = THREE.NeutralToneMapping;
+const s = new THREE.Scene(); s.background = new THREE.Color('#6d5a48'); const l = new THREE.DirectionalLight('#ffe2b0', 3.4); l.position.set(-5, 6, 6); s.add(l, new THREE.HemisphereLight('#cfe0ea', '#9a7a55', 1.6));
+const cam = new THREE.OrthographicCamera(0, 6, 0, -6 * innerHeight / innerWidth, -10, 10);
+KINDS.forEach((k, i) => { const x = (i % 6) + 0.5, y = -Math.floor(i / 6) * 1.2 - 0.65, m = surface(k, col[k], { size: k === 'rock' ? 1.5 : undefined, bump: k === 'rock' ? 0.15 : 1 });
+  const a = new THREE.Mesh(new THREE.IcosahedronGeometry(0.27, 3), m); a.position.set(x - 0.18, y, 0); const b = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.8, 0.1), m); b.position.set(x + 0.28, y, 0); b.rotation.y = -0.4; s.add(a, b);
+  const t = document.createElement('b'); t.textContent = k; t.style.cssText = `left:${(x - 0.45) / 6 * innerWidth}px;top:${(-y - 0.5) / 6 * innerWidth}px`; document.body.append(t); });
+r.render(s, cam);
+</script>

@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8"><title>Bull looks</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.min.js"}}</script>
+<style>body{margin:0;background:#cbb38c}canvas{display:block}div{position:absolute;font:12px monospace;color:#2b1d16}</style><canvas id="c"></canvas>
+<script type="module">
+// ?coat=biscuit|all & sheet=turn|head|legs|gear|top & gait=stand & speed=1 & t=2 & cols=4 & hat=1 & q={"paw":1}   Same pose from many sides.
+import * as THREE from 'three';
+import { loadGLB } from '../src/glb.js';
+import { files } from '../src/human.js';
+import { Bull } from '../src/bull.js';
+const q = new URLSearchParams(location.search), g = (k, d) => q.get(k) ?? d;
+files.bull = await loadGLB('../models/bull.glb');
+const SHEETS = { // [azimuth from the nose, height, distance, look at x y z in the bull's own axes, fov]
+  turn: [[90, 1.3, 6, 0, 0.85, 0.2, 28], [45, 1.5, 6, 0, 0.85, 0.2, 28], [0, 1.3, 6, 0, 0.9, 0.2, 28], [-90, 1.3, 6, 0, 0.85, 0.2, 28], [-140, 1.6, 6, 0, 0.85, 0.2, 28], [180, 1.3, 6, 0, 0.9, 0.2, 28]],
+  head: [[90, 1.35, 2.6, 0, 1.25, 1.4, 26], [40, 1.4, 2.6, 0, 1.25, 1.4, 26], [0, 1.35, 2.6, 0, 1.25, 1.4, 26], [-60, 1.5, 2.6, 0, 1.25, 1.4, 26], [60, 1.4, 1.5, 0.1, 1.33, 1.5, 24], [15, 1.7, 2.2, 0, 1.3, 1.4, 26]],
+  legs: [[90, 0.5, 2.6, 0, 0.35, 0.6, 26], [90, 0.5, 2.6, 0, 0.45, -0.8, 26], [30, 0.6, 2.8, 0, 0.35, 0.6, 26], [-150, 0.7, 2.8, 0, 0.45, -0.8, 26], [60, 0.25, 1.3, 0.2, 0.12, 0.7, 26], [120, 0.25, 1.3, 0.2, 0.12, -0.8, 26]],
+  gear: [[90, 1.3, 3, 0, 1.0, 0.3, 26], [60, 2.2, 2.6, 0, 1.3, 0.3, 26], [90, 1.3, 3, 0, 1.0, -0.5, 26], [140, 2.2, 3, 0, 1.2, -0.4, 26], [100, 0.4, 3, 0, 0.8, 0, 32], [10, 2.4, 2.4, 0, 1.3, 0.4, 26]],
+};
+const coats = g('coat', 'biscuit') === 'all' ? ['biscuit', 'taxseason', 'regret'] : [g('coat', 'biscuit')], views = SHEETS[g('sheet', 'turn')].filter((_, i) => !q.get('only') || q.get('only').split(',').includes('' + i));
+const N = views.length * coats.length, cols = +g('cols', coats.length > 1 ? views.length : 3), rows = Math.ceil(N / cols), W = innerWidth, H = innerHeight, r = new THREE.WebGLRenderer({ canvas: c, antialias: true });
+r.setPixelRatio(1); r.setSize(W, H); r.setScissorTest(true); r.shadowMap.enabled = true; r.toneMapping = THREE.NeutralToneMapping; r.info.autoReset = false;
+const sc = new THREE.Scene(); sc.background = new THREE.Color('#e3c591');
+const sun = new THREE.DirectionalLight('#ffd9a0', 3.5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = 0.02; Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3 }); sc.add(sun, sun.target, new THREE.HemisphereLight('#c9dfee', '#b98d62', 1.75));
+const { surface } = await import('../src/materials.js'); const fl = new THREE.Mesh(new THREE.CircleGeometry(40, 32).rotateX(-Math.PI / 2), surface('dirt', '#b98b5e')); fl.receiveShadow = true; sc.add(fl);
+const cam = new THREE.PerspectiveCamera(28, (W / cols) / (H / rows), 0.05, 100); let k = 0; const V = (a, b, d) => new THREE.Vector3(a, b, d);
+const { Kit, cowboy } = await import('../src/toys.js');
+for (const coat of coats) {
+  const b = new Bull(coat).addTo(sc), s = { x: 0, y: 0.95, z: 0, psi: 0, pitch: 0, roll: 0, phase: +g('phase', 0), headYaw: +g('yaw', 0), t: 0, move: { kick: +g('kick', 0.02) }, gait: g('gait', 'stand'), speed: +g('speed', 0), ...JSON.parse(g('q', '{}')) };
+  if (g('hat')) { const h = new THREE.Group(), kit = new Kit(5); cowboy(kit, 0.19, '#dcc79c', '#a63d2f'); kit.build(h); b.wear(h); } // Wade's own hat
+  for (let i = 0, n = +g('t', 2) * 60; i < n; i++) { s.t += 1 / 60; s.x += Math.cos(s.psi) * s.speed / 60; s.z -= Math.sin(s.psi) * s.speed / 60; b.update(s, 1 / 60); }
+  for (const [az, h, d, lx, ly, lz, fov] of views) {
+    const f = V(Math.cos(s.psi), 0, -Math.sin(s.psi)), left = V(-Math.sin(s.psi), 0, -Math.cos(s.psi)), base = V(s.x, 0, s.z), at = base.clone().addScaledVector(f, lz).addScaledVector(left, lx).setY(ly), a = az * Math.PI / 180;
+    cam.fov = fov; cam.updateProjectionMatrix(); cam.position.copy(at).addScaledVector(f, Math.cos(a) * d).addScaledVector(left, Math.sin(a) * d).setY(h); cam.lookAt(at);
+    sun.position.copy(at).addScaledVector(f, 2.5).addScaledVector(left, 4.5).setY(5); sun.target.position.copy(at);
+    const w = W / cols, hh = H / rows, x = (k % cols) * w, y = H - (Math.floor(k / cols) + 1) * hh; r.setViewport(x, y, w, hh); r.setScissor(x, y, w, hh); r.info.reset(); r.render(sc, cam); k++;
+  }
+  window.info = { calls: r.info.render.calls, tris: r.info.render.triangles }; b.dispose();
+}
+window.done = 1;
+</script>

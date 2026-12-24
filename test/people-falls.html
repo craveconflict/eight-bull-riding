@@ -1,0 +1,59 @@
+<!doctype html><meta charset="utf-8"><title>Falls</title><base href="/">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.min.js"}}</script>
+<style>body{margin:0;background:#cbb38c}canvas{display:block}div{position:absolute;font:11px monospace;color:#2b1d16}pre{font:12px monospace}</style><canvas id="c"></canvas><pre id="out"></pre>
+<script type="module">
+// Falls. Pictures: ?cause=front&seeds=5 draws one row a seed. Numbers: ?check=1&seeds=8 runs every cause; window.done = { fails, worst }.
+import * as THREE from 'three';
+import { createRide, DT } from '/src/sim.js';
+import { loadAll, Human, Bull, Rider, Ragdoll } from '/src/actors.js';
+const q = new URLSearchParams(location.search), g = (k, d) => q.get(k) ?? d, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion(), clamp = THREE.MathUtils.clamp, DEG = 180 / Math.PI;
+await loadAll(); const ALL = ['front', 'back', 'well', 'outside', 'side', 'hand', 'dismount', 'bailed'], TIMES = (g('at') || '0,0.15,0.3,0.45,0.6,0.75,0.95,1.2,1.6,2.6').split(',').map(Number);
+const sc = new THREE.Scene(); sc.background = new THREE.Color('#d8c39c');
+const sun = new THREE.DirectionalLight('#ffe2b0', 3.2); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 }); sc.add(sun, sun.target, new THREE.HemisphereLight('#cfe0ea', '#9a7a55', 1.6));
+const fl = new THREE.Mesh(new THREE.CircleGeometry(40, 32).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#b98b5e' })); fl.receiveShadow = true; sc.add(fl);
+// one fall: rides to a moment that depends on the seed, tips him over the way the cause says, then throws him exactly as main.js does
+function fall(cause, seed) {
+  const kind = ['biscuit', 'taxseason', 'regret'][seed % 3], grip = ['rope', 'mane', 'horns'][(seed >> 1) % 3], ride = createRide({ bull: kind, seed, grip }), s = ride.s, bull = new Bull(kind).addTo(sc), man = new Human(g('outfit', 'farmer'), { cast: !!g('cast') }), rider = new Rider(man); sc.add(man.root);
+  const key = (v) => (Math.abs(v) < 0.08 ? 0 : -Math.sign(v)), end = 1.2 + ((seed * 0.731) % 1) * 3, sd = seed % 2 ? 1 : -1;
+  for (let i = 0; i * DT < end + 0.25; i++) { const o = { f: key(s.A + s.Av * 0.2), s: key(s.B + s.Bv * 0.2) }; s.hold = 1; s.saves = 9; if (i * DT < end) ride.step(o); else { ride.step(o); const k = (i * DT - end) / 0.25; if (cause === 'front') s.A = k * 1.05; if (cause === 'back') s.A = -k * 1.05; if (/well|outside|side/.test(cause)) s.B = sd * k * 1.05; if (cause === 'hand') { s.A = -0.5 * k; s.B = sd * 0.5 * k; } } bull.update(s, DT); rider.update(s, bull, DT); }
+  ride.finish(cause); const f = V(Math.cos(s.psi), 0, -Math.sin(s.psi)), r = V(Math.sin(s.psi), 0, Math.cos(s.psi)), v = V(...s.seatVel).clampLength(0, 5.5), side = Math.sign(s.B || s.slide || 1), jump = /dismount|bailed/.test(cause); let w;
+  if (cause === 'front') { v.addScaledVector(f, 2.2).y += 2.4; w = r.clone().multiplyScalar(-4.2); } else if (cause === 'back') { v.addScaledVector(f, -2).y += 2.3; w = r.clone().multiplyScalar(3.2); }
+  else if (jump) { v.multiplyScalar(0.35).addScaledVector(r, 2.3).y = 2.7; w = f.clone().multiplyScalar(0.3); } else { v.addScaledVector(r, side * 2.4).y += cause === 'well' ? 0.8 : 1.8; w = f.clone().multiplyScalar(side * 2.6); }
+  const solids = (p, r) => { const F = bull.F.chest, q = V().copy(p).sub(F.p).applyQuaternion(F.q.clone().invert()), z = clamp(q.z, -0.75, 0.75), d = Math.hypot(q.x, q.y, q.z - z), R = 0.36 + r * 0.5; if (d < R && d > 1e-4) { q.x *= R / d; q.y *= R / d; q.z = z + (q.z - z) * R / d; p.copy(q.applyQuaternion(F.q).add(F.p)); } };
+  const rag = new Ragdoll(man, v, w, rider.j, { cause }); if (g('dead')) rag.dead = true; const slow = !jump && !g('fast') ? 0.4 : 1; let k = slow, cyc = s.cycle;
+  return { s, rag, man, bull, step(dt) { k += (1 - k) * (1 - Math.exp(-dt * 1.7)); const d = dt * (g('real') ? 1 : k); if (s.cycle < cyc + 3) for (let i = 0; i < 2; i++) ride.after(d / 2, man.points.pelvis.x, man.points.pelvis.z); bull.update(s, d); if (g('rise') && rag.still > 0.4) { if (!rag.up) rag.up = rag.rise(d); } else rag.update(d, solids); return d; }, done() { man.dispose(); bull.dispose(); } };
+}
+const world = (h, n) => h.m.bones[n].getWorldQuaternion(Q()).multiply(h.m.rest[n].q.clone().invert());
+if (g('check')) {
+  const fails = {}, worst = {}, table = {}, seen = (k, v, where, max) => { if (!(v <= (worst[k]?.v ?? -Infinity))) worst[k] = { v: +(+v).toFixed(2), where }; if (!(v <= max)) (fails[k] ||= []).push(`${where} ${(+v).toFixed(2)}`); };
+  for (const cause of g('cause') ? [g('cause')] : ALL) for (let seed = 1; seed <= +g('seeds', 8); seed++) {
+    const F = fall(cause, seed), { rag, man } = F, dt = 1 / 60; let was = null, air = 0, ground = 0, long = 0, top = 0, still = 9, landed = false, pts = null, jerk = 0, tail = 0;
+    for (let t = 0; t < 4.5; ) { const d = F.step(dt); t += d; const c = world(man, 'Chest'), up = V(0, 1, 0).applyQuaternion(c), at = `${cause} ${seed} ${t.toFixed(2)}`, P = man.points; landed ||= rag.hits.length > 0;
+      for (const k in P) if (!isFinite(P[k].x + P[k].y + P[k].z)) seen('NaN', 9, at + k, 0);
+      if (was) { const r = c.clone().multiply(was.clone().invert()); if (r.w < 0) r.set(-r.x, -r.y, -r.z, -r.w); const a = 2 * Math.acos(Math.min(1, r.w)), ax = V(r.x, r.y, r.z).normalize(), l = Math.abs(ax.dot(up)) * a; if (landed) { ground += a; long += l; if (rag.still > 0) tail += a; } else air += a; top = Math.max(top, a / d); seen('spin, rad/s', a / d, at, 9); }
+      was = c;
+      const pq = world(man, 'Hips'); for (const [s, k] of [['L', 1], ['R', -1]]) {
+        const S = P[`shoulder${s}`], E = P[`elbow${s}`], W = P[`wrist${s}`], fold = V().copy(E).sub(S).angleTo(V().copy(W).sub(E)) * DEG; seen('elbow folded', fold, `${at} ${s}`, 150);
+        const dl = V().copy(W).sub(S).normalize(), b = V().copy(E).sub(S); b.addScaledVector(dl, -b.dot(dl)); if (b.length() > 0.03) { b.normalize().applyQuaternion(c.clone().invert()); seen('elbow points up and in', Math.max(0, b.y) + Math.max(0, -b.x * k), `${at} ${s}`, 1.2); }
+        const r = world(man, `LowerArm.${s}`).invert().multiply(world(man, `Wrist.${s}`)); seen('wrist bend', 2 * Math.acos(Math.min(1, Math.hypot(r.x, r.w))) * DEG, `${at} ${s}`, cause === 'bailed' ? 69 : 62);
+        const H = P[`hip${s}`], K = P[`knee${s}`], N = P[`ankle${s}`]; seen('knee folded', V().copy(K).sub(H).angleTo(V().copy(N).sub(K)) * DEG, `${at} ${s}`, 152);
+        const l = V().copy(N).sub(H).normalize(), kb = V().copy(K).sub(H); kb.addScaledVector(l, -kb.dot(l)); if (kb.length() > 0.04) { const nat = V(0, 0, 1).applyQuaternion(pq).applyQuaternion(Q().setFromUnitVectors(V(0, -1, 0).applyQuaternion(pq), l)); seen('knee off forward', nat.angleTo(kb) * DEG, `${at} ${s}`, 95); }
+      }
+      seen('spine twist', world(man, 'Chest').angleTo(pq) * DEG, at, 80);
+      if (pts) for (const k of ['handL', 'handR', 'elbowL', 'elbowR', 'kneeL', 'kneeR', 'ankleL', 'ankleR', 'head']) { const v = P[k].distanceTo(pts[k]) / d; seen('point speed, m/s', v, `${at} ${k}`, 17); } pts = Object.fromEntries(Object.entries(P).map(([k, v]) => [k, v.clone()]));
+      if (rag.still > 0.35 && still === 9) still = t; }
+    const jump = /dismount|bailed/.test(cause); seen('turn in the air, turns', air / 6.283, `${cause} ${seed}`, 0.8); seen('turn on the ground, turns', ground / 6.283, `${cause} ${seed}`, 1); seen('about his long axis on the ground, turns', long / 6.283, `${cause} ${seed}`, 0.6); seen('turn after he should be resting', tail / 6.283, `${cause} ${seed}`, 0.12); seen('seconds to lie still', still, `${cause} ${seed}`, 3.6); if (!jump) { seen('impact high', rag.impact, `${cause} ${seed}`, 9.5); seen('impact low', -rag.impact, `${cause} ${seed}`, -2.5); }
+    if (cause === 'dismount') seen('dismount: chest lean at rest, deg', V(0, 1, 0).applyQuaternion(world(man, 'Chest')).angleTo(V(0, 1, 0)) * DEG, `${cause} ${seed}`, 45);
+    if (g('dead')) seen('dead: height of head', man.points.head.y, `${cause} ${seed}`, 0.35);
+    (table[cause] ||= []).push([+(air / 6.283).toFixed(2), +(ground / 6.283).toFixed(2), +(long / 6.283).toFixed(2), +still.toFixed(1), +rag.impact.toFixed(1)].join(' ')); F.done();
+  }
+  window.done = { fails: Object.fromEntries(Object.entries(fails).map(([k, v]) => [k, [v.length, ...v.slice(0, 4)]])), worst, 'air ground long still impact': table }; out.textContent = JSON.stringify(window.done, null, 1);
+} else {
+  const seeds = +g('seeds', 5), from = +g('from', 1), cols = TIMES.length, W = innerWidth, H = innerHeight, w = W / cols, h = H / seeds, r = new THREE.WebGLRenderer({ canvas: c, antialias: true }); r.setSize(W, H); r.setScissorTest(true); r.shadowMap.enabled = true; r.toneMapping = THREE.ACESFilmicToneMapping; const cam = new THREE.PerspectiveCamera(30, w / h, 0.1, 60), rep = [];
+  for (let i = 0; i < seeds; i++) { const F = fall(g('cause', 'front'), from + i), { man, rag, s } = F, a = s.psi + +g('view', -1.9), d = +g('d', 4.6); let t = 0, n = 0; F.bull.g && (F.bull.g.visible = !g('nobull'));
+    for (let k = 0; n < cols && k < 900; k++) { if (t >= TIMES[n] - 1e-6) { const m = man.points.pelvis, y = Math.max(0.35, m.y * 0.75); cam.position.set(m.x + Math.cos(a) * d, y + +g('y', 0.9), m.z - Math.sin(a) * d); cam.lookAt(m.x, y, m.z); sun.position.set(m.x + 3, 8, m.z + 5); sun.target.position.copy(m); r.setViewport(n * w, H - (i + 1) * h, w, h); r.setScissor(n * w, H - (i + 1) * h, w, h); r.render(sc, cam);
+        const L = document.createElement('div'); L.style.cssText = `left:${n * w + 3}px;top:${i * h + 2}px`; L.textContent = `${from + i} t${t.toFixed(2)}`; document.body.append(L); n++; } t += F.step(1 / 60); }
+    rep.push(rag.rest?.n || +rag.impact.toFixed(1)); F.done(); }
+  window.done = rep;
+}
+</script>

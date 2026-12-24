@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><base href="../"><title>Hat</title>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+<style>body{margin:0;background:#000}canvas{display:block}</style><canvas id="c"></canvas>
+<script type="module">
+// the cowboy hat from every side
+import * as THREE from 'three'; import { Kit, cowboy } from '/src/toys.js'; import { ready } from '/src/materials.js'; await ready;
+const r = new THREE.WebGLRenderer({ canvas: c, antialias: true }); r.setSize(innerWidth, innerHeight); r.setScissorTest(true); r.shadowMap.enabled = true; r.toneMapping = THREE.NeutralToneMapping;
+const s = new THREE.Scene(); s.background = new THREE.Color('#8aa0ad'); const l = new THREE.DirectionalLight('#ffd9a0', 3.8); l.position.set(-1, 1.2, 0.9); l.castShadow = true; l.shadow.mapSize.set(1024, 1024); Object.assign(l.shadow.camera, { left: -0.4, right: 0.4, top: 0.4, bottom: -0.4, near: 0.1, far: 4 }); l.shadow.normalBias = 0.004; s.add(l, new THREE.HemisphereLight('#c9dfee', '#b98d62', 1.85));
+const g = new THREE.Group(), k = new Kit(5); cowboy(k, 0.19, '#dcc79c', '#a63d2f'); k.build(g); s.add(g); window.tris = k.tris; const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 10).scale(1, 1.3, 1.15).translate(0, -0.07, 0), new THREE.MeshStandardMaterial({ color: '#c98d68', flatShading: true })); s.add(head);
+const V = [[0, 0.08], [0.7, 0.2], [1.57, 0.08], [3.14, 0.08], [0.6, 0.75], [2.4, 0.5], [0.4, -0.35], [0, 1.45]], n = 4, w = innerWidth / n, h = innerHeight / 2;
+V.forEach(([a, e], i) => { const m = new THREE.PerspectiveCamera(20, w / h, 0.05, 9), D = 1.55; m.position.set(Math.sin(a) * Math.cos(e) * D, 0.04 + Math.sin(e) * D, Math.cos(a) * Math.cos(e) * D); m.lookAt(0, 0.03, 0); const x = (i % n) * w, y = innerHeight - (Math.floor(i / n) + 1) * h; r.setViewport(x, y, w, h); r.setScissor(x, y, w, h); r.render(s, m); });
+</script>

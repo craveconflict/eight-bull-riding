@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><title>Bull in the chute</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.min.js"}}</script>
+<style>body{margin:0;background:#cbb38c;font:12px monospace}canvas{display:block}</style><pre id="out"></pre><canvas id="c"></canvas>
+<script type="module">
+// Does his head stay inside while he waits? Every bull, fed just like main.js does it, ?t=20 seconds. The gate is at x -7.6, the side rails at z 0.8.
+import * as THREE from 'three';
+import { loadGLB } from '../src/glb.js';
+import { files } from '../src/human.js';
+import { createRide } from '../src/sim.js';
+import { Bull } from '../src/bull.js';
+const q = new URLSearchParams(location.search), T = +(q.get('t') ?? 20), GATE = -7.6, SIDE = 0.8, v = new THREE.Vector3(), log = []; files.bull = await loadGLB('../models/bull.glb');
+const r = new THREE.WebGLRenderer({ canvas: c, antialias: true }); r.setSize(innerWidth, 300); r.setScissorTest(true); r.setClearColor('#e3c591'); const names = ['biscuit', 'taxseason', 'regret'], w = innerWidth / 3;
+names.forEach((n, k) => {
+  const sc = new THREE.Scene(), b = new Bull(n).addTo(sc), s = createRide({ bull: n, seed: 1 }).s; sc.add(new THREE.HemisphereLight('#fff', '#a87', 3)); let far = -99, wide = 0, at = [], pick = null;
+  for (let i = 0; i < T * 60; i++) { const now = (i / 60) * 1000; s.headYaw = Math.sin(now / 500) * 0.2; b.update({ ...s, gait: 'stand', speed: 0, phase: 0, move: { ...s.move, kick: 0.02 }, y: 0.95 + Math.abs(Math.sin(now / 260)) * 0.015 }, 1 / 60);
+    if (i % 12 || i < 30) continue; b.root.updateMatrixWorld(true); b.root.traverse((o) => { if (!o.isSkinnedMesh) return; const A = o.geometry.attributes, B = o.skeleton.bones; pick ||= new Map(); if (!pick.has(o)) { const l = []; for (let j = 0; j < A.position.count; j++) { let h = 0; for (let e = 0; e < 4; e++) if (/Head|Neck|Ear|Horn|Jaw/.test(B[A.skinIndex.getComponent(j, e)].name)) h += A.skinWeight.getComponent(j, e); if (h > 0.5) l.push(j); } pick.set(o, l); }
+      for (const j of pick.get(o)) { o.getVertexPosition(j, v).applyMatrix4(o.matrixWorld); if (v.x > far) { far = v.x; at[0] = [+(i / 60).toFixed(1), v.y.toFixed(2), v.z.toFixed(2)]; } if (Math.abs(v.z) > wide) { wide = Math.abs(v.z); at[1] = [+(i / 60).toFixed(1), v.x.toFixed(2), v.y.toFixed(2)]; } } }); }
+  log.push(`${far < GATE && wide < SIDE ? 'ok   ' : 'FAIL '}${n}: nearest the gate x ${far.toFixed(3)} (t, y, z ${at[0]}), widest z ${wide.toFixed(3)} (t, x, y ${at[1]})`);
+  const cam = new THREE.OrthographicCamera(-1.9, 1.9, 1.9 * 300 / w, -1.9 * 300 / w, 0.1, 20); cam.position.set(-8.8, 8, 0); cam.up.set(0, 0, -1); cam.lookAt(-8.8, 0, 0); for (const [x, z, a, d] of [[-7.52, 0, 0.05, 1.7], [-9, 0.86, 3, 0.07], [-9, -0.86, 3, 0.07]]) { const m = new THREE.Mesh(new THREE.BoxGeometry(a, 0.1, d), new THREE.MeshBasicMaterial({ color: '#a63d2f' })); m.position.set(x, 1, z); sc.add(m); } r.setViewport(k * w, 0, w, 300); r.setScissor(k * w, 0, w, 300); r.render(sc, cam);
+});
+out.textContent = log.join('\n'); window.log = log; console.log(log.join('\n'));
+</script>

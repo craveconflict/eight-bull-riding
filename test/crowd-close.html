@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><title>Staff, close</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.min.js"}}</script>
+<style>body{margin:0}canvas{display:block}b{position:absolute;font:12px monospace;color:#fff;text-shadow:0 1px 2px #000}</style><canvas id="c"></canvas>
+<script type="module">
+// One person of the staff from all sides. ?who=gate|clown|june|deck0|deck1 &t=2 (seconds first) &at=1 (open, fall or buzzer) &n=4 views &cols=4 &a0=0 &r=2.4 &y=1.1 (look height) &up=0.2 (camera above it) &fov=30
+// &dx,&dz shift the look point &mode=name holds a pose, &modes=a,b,c holds each in turn, a row for each &alone=1 leaves the arena out &step=0.2 moves the clock between pictures instead of the camera
+import * as THREE from 'three';
+import { loadAll } from '../src/human.js';
+import { buildArena } from '../src/world.js';
+import { GateMan, Clown, Rail, DeckMen } from '../src/staff.js';
+const q = new URLSearchParams(location.search), g = (k, d) => +(q.get(k) ?? d), who = q.get('who') || 'gate', _f = window.fetch; window.fetch = (u) => _f('../' + u); await loadAll();
+const r = new THREE.WebGLRenderer({ canvas: c, antialias: true }); r.setSize(innerWidth, innerHeight); r.setScissorTest(true); r.toneMapping = THREE.NeutralToneMapping; r.shadowMap.enabled = true;
+const V = (...a) => new THREE.Vector3(...a), s = new THREE.Scene(), arena = buildArena(s, { quality: 'high' }), deck = who.startsWith('deck'), it = who === 'gate' ? new GateMan(s, arena) : who === 'clown' ? new Clown(s) : who === 'june' ? new Rail(s, arena) : new DeckMen(s, arena), b = deck ? it.men[+who[4] || 0].b : it.b;
+const bull = V(g('bx', who === 'clown' ? 2 : -9.55), 1.2, g('bz', who === 'clown' ? 1 : 0)), man = V(-1, 0.15, -2), at = g('at', 99), modes = (q.get('modes') || q.get('mode') || '').split(','); let t = 0, mode = modes[0] || undefined; if (q.has('alone')) { arena.group.visible = false; s.background = new THREE.Color('#9fb4bd'); if (deck) it.men.forEach((m) => (m.b.h.root.visible = m.b === b)); const bar = (y, z, h) => { const o = new THREE.Mesh(new THREE.BoxGeometry(3.3, h, 0.06), new THREE.MeshStandardMaterial({ color: '#8a5a34' })); o.position.set(-9.7, y, z); s.add(o); }; if (deck) { bar(1.7, 0.86, 0.17); bar(1.94, 2.19, 0.13); bar(0.93, 1.6, 0.05); } if (who === 'june') s.add(arena.group), arena.group.visible = true; }
+const run = (T) => { while (t < T) { const dt = 1 / 60; t += dt; if (who === 'gate') { if (t >= at) it.open(); it.tick(dt, bull, mode); } else if (who === 'clown') { const f = t >= at; if (mode) { it.mode = mode; it.t = 0; } if (f && it.mode !== 'ready') { const d = V().copy(it.pos).sub(bull).setY(0), L = d.length(); if (L > 2) bull.addScaledVector(d.normalize(), dt * 2.6); } it.tick(dt, { bull, fallen: f ? man : null, riding: !f }); } else if (who === 'june') it.tick(dt, { balance: g('bal', 0.6), qualified: t > at, fallen: q.has('fall') && t > 1, look: V(0, 1.2, 0), mode }); else it.tick(dt, bull, mode); } };
+run(g('t', 2)); const n = g('n', 4), cols = g('cols', Math.min(n, 4)), rows = Math.ceil((n * modes.length) / cols), w = innerWidth / cols, h = innerHeight / rows, cam = new THREE.PerspectiveCamera(g('fov', 30), w / h, 0.05, 400), R = g('r', 2.4);
+for (let i = 0; i < n * modes.length; i++) { if (i && i % n === 0) { mode = modes[i / n]; run(t + 1.6); } if (q.has('step')) run(g('t', 2) + i * g('step', 0.2)); const a = b.yaw + g('a0', 0) + (q.has('step') ? 0 : (i / n) * Math.PI * 2), x = b.x + g('dx', 0), z = b.z + g('dz', 0), y = (q.has('fix') ? 0 : b.y) + g('y', 1.1); cam.position.set(x + Math.sin(a) * R, y + g('up', 0.2), z + Math.cos(a) * R); cam.lookAt(x, y, z); arena.sun.follow(V(x, 0, z)); const X = (i % cols) * w, Y = innerHeight - (Math.floor(i / cols) + 1) * h; r.setViewport(X, Y, w, h); r.setScissor(X, Y, w, h); r.render(s, cam);
+  const e = document.createElement('b'); e.textContent = `${t.toFixed(2)} ${it.mode || ''}`; e.style.cssText = `left:${X + 5}px;top:${innerHeight - Y - h + 4}px`; document.body.append(e); }
+window.it = it; window.done = 1;
+</script>

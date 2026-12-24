@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><title>Fairground</title><base href="/">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.min.js"}}</script>
+<style>body{margin:0;background:#000}canvas{display:block}</style><canvas id="c"></canvas>
+<script type="module">
+// ?cam=x,y,z,lx,ly,lz,fov  &q=low|high  &t=seconds to run first  &couple=1  &live=1
+import * as THREE from 'three';
+import { loadAll, Human } from '/src/human.js';
+import { fairground, setRules } from '/src/fair.js';
+import * as T from '/src/toys.js';
+await loadAll(); await (await import('/src/materials.js')).ready;
+const q = new URLSearchParams(location.search), g = (k, d) => q.get(k) ?? d, r = new THREE.WebGLRenderer({ canvas: c, antialias: true }); r.shadowMap.enabled = true; r.toneMapping = THREE.NeutralToneMapping; r.setSize(innerWidth, innerHeight);
+const s = new THREE.Scene(), cam = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.08, 400), t0 = performance.now(), f = fairground(s, { quality: g('q', 'high') }), built = performance.now() - t0; let clock = 0;
+if (g('couple')) [['casual', -1.5, 1.85, 0.9], ['woman', -0.55, 2.35, Math.PI - 0.5]].forEach(([o, x, z, y]) => { const h = new Human(o); h.play('Idle_Neutral'); h.stand(x, z, y); h.tick(0.1); s.add(h.root); });
+const see = (v) => { cam.position.set(v[0], v[1], v[2]); cam.fov = v[6] || 36; cam.updateProjectionMatrix(); cam.lookAt(v[3], v[4], v[5]); r.render(s, cam); const i = r.info.render; return { calls: i.calls, tris: i.triangles, built: Math.round(built) }; };
+const step = (n) => { for (let i = 0; i < n; i++) { f.tick(1 / 30); clock += 1 / 30; } };
+step(Math.round(g('t', 1) * 30)); const view = g('cam', '2.8,1.75,8.6,-1.6,1.35,0.4,36').split(',').map(Number);
+Object.assign(window, { THREE, f, s, cam, see, step, r, T, setRules, first: see(view) });
+if (g('live')) { let l = performance.now(); r.setAnimationLoop((n) => { f.tick(Math.min(0.05, (n - l) / 1000)); l = n; r.render(s, cam); }); }
+window.ready = 1;
+</script>

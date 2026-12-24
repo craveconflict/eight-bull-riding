@@ -1,0 +1,59 @@
+<!doctype html><meta charset="utf-8"><title>Bull gaits</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.min.js"}}</script>
+<style>body{margin:0;background:#cbb38c;font:12px monospace;color:#2b1d16}canvas{display:block}div{position:absolute}pre{padding:10px;white-space:pre-wrap}</style><canvas id="c"></canvas>
+<script type="module">
+// Contact sheet of one gait: ?gait=walk|trot|run|stand|buck|mix & coat= & speed= & turn= (rad/s) & cols=8 & views=side,front,three & bspeed= (extra m/s in buck) & q={"paw":1}
+// ?check=1 runs the numbers instead: hoof slide, hooves under the ground, NaN, joints the wrong way, jumps between gaits, roam limits.
+import * as THREE from 'three';
+import { loadGLB } from '../src/glb.js';
+import { files } from '../src/human.js';
+import { createRide } from '../src/sim.js';
+import { Bull, roam, cadence, COATS } from '../src/bull.js';
+const q = new URLSearchParams(location.search), g = (k, d) => q.get(k) ?? d, V = (a = 0, b = 0, d = 0) => new THREE.Vector3(a, b, d);
+files.bull = await loadGLB('../models/bull.glb'); const SPEED = { stand: 0, walk: 1.05, trot: 2.6, run: 5.4, buck: 0 }, dt = 1 / 60;
+const state = (o = {}) => ({ x: 0, y: 0.95, z: 0, psi: 0, pitch: 0, roll: 0, phase: 0, headYaw: 0, move: { kick: 0 }, gait: 'stand', stride: 0, speed: 0, t: 0, ...o });
+const go = (s, dt, turn = 0) => { s.t += dt; s.psi += turn * dt; s.x += Math.cos(s.psi) * s.speed * dt; s.z -= Math.sin(s.psi) * s.speed * dt; s.stride = (s.stride + cadence(s.gait, s.speed) * dt) % 1; };
+if (g('check')) check(); else sheet();
+
+function check() {
+  c.remove(); const out = [], sc = new THREE.Scene(), say = (ok, t) => out.push((ok ? 'ok    ' : 'FAIL  ') + t);
+  for (const coat of Object.keys(COATS)) {
+    const b = new Bull(coat).addTo(sc), hide = b.hide.mesh, P = hide.geometry.attributes.position, K = hide.geometry.attributes.aK, soles = { FL: [], FR: [], HL: [], HR: [] };
+    b.hide.rest.forEach((p, i) => { if (Math.floor(K.getX(i) + 0.001) === 2 && p.y < 0.09) soles[(p.z > 0 ? 'F' : 'H') + (p.x > 0 ? 'L' : 'R')].push(i); });
+    const vert = (i) => { const v = V().fromBufferAttribute(P, i); hide.applyBoneTransform(i, v); return hide.localToWorld(v); }, toe = {}; for (const n in soles) toe[n] = soles[n].reduce((a, i) => (b.hide.rest[i].z > b.hide.rest[a].z && b.hide.rest[i].y < 0.01 ? i : a), soles[n][0]);
+    const probe = (S) => { sc.updateMatrixWorld(true); hide.skeleton.update(); for (const n in soles) { const L = b.legs[n]; for (const i of soles[n]) { const v = vert(i); S.low = Math.min(S.low, v.y); if (!isFinite(v.x + v.y + v.z)) S.nan++; } const t = vert(toe[n]);
+      if (L.mode === 'plant') { L.dn = (L.dn || 0) + 1; if (L.dn > 5) { L.t0 ||= t.clone(); S.slide = Math.max(S.slide, Math.hypot(t.x - L.t0.x, t.z - L.t0.z)); S.float = Math.max(S.float, t.y); } } else { L.dn = 0; L.t0 = null; }
+      let j = 999; const f = V(0, 0, 1).applyQuaternion(b.F[n[0] === 'F' ? 'chest' : 'hind'].q), left = V(1, 0, 0).applyQuaternion(b.F[n[0] === 'F' ? 'chest' : 'hind'].q), bend = (a, m, e) => 57.3 * Math.asin(m.clone().sub(a).normalize().cross(e.clone().sub(m).normalize()).dot(left)); void f; // degrees, + when the joint points forward
+      if (n[0] === 'F') j = Math.min(j, bend(L.hip, L.knee, L.end)); else j = Math.min(j, bend(L.hip, L.knee, L.hock), -bend(L.knee, L.hock, L.end)); if (j < S.joint) { S.joint = j; S.jat = n + ' ' + L.mode + ' ' + S.when; } } };
+    for (const gait of ['walk', 'trot', 'run']) for (const turn of [0, 0.5]) { const s = state({ gait, speed: SPEED[gait] }), S = { slide: 0, low: 9, nan: 0, joint: 999, float: 0 }; for (const n in b.legs) b.legs[n].dn = 0, b.legs[n].t0 = null; for (let i = 0; i < 480; i++) { go(s, dt, turn); b.update(s, dt); if (i > 90) probe(S); }
+      say(S.slide < (gait === 'run' ? 0.03 : 0.015) && S.low > -0.004 && !S.nan && S.joint > -1 && S.float < 0.03, `${coat} ${gait} turn ${turn}: slide ${(S.slide * 100).toFixed(2)} cm, lowest hoof ${(S.low * 100).toFixed(2)} cm, planted toe lifts ${(S.float * 100).toFixed(2)} cm, smallest joint bend ${S.joint.toFixed(1)} deg, NaN ${S.nan}`); }
+    { // through every change, with a real ride in the middle
+      const ride = createRide({ bull: coat, seed: 4 }), r = ride.s; r.x = 0; let s = state(), prev = null; const S = { slide: 0, low: 9, nan: 0, joint: 999, float: 0 }, J = { body: 0, head: 0, hoof: 0, tail: 0 }, at = {}; let i = 0;
+      const plan = [['stand', 1.5], ['walk', 2], ['trot', 2], ['run', 1.5], ['buck', 3], ['run', 1], ['buck', 2], ['trot', 1.5], ['walk', 1.5], ['stand', 2], ['buck', 2], ['stand', 2]];
+      for (const [gait, sec] of plan) { for (let k = 0; k < sec / dt; k++, i++) {
+        if (gait === 'buck') { Object.assign(r, { x: s.x, z: s.z, psi: s.psi }); ride.after ? (r.over = null, ride.step({ f: -r.A * 3, s: -r.B * 3 }), ride.step({ f: -r.A * 3, s: -r.B * 3 })) : 0; for (const q of ['x', 'z', 'psi', 'y', 'pitch', 'roll', 'phase', 'headYaw', 'move']) s[q] = r[q]; s.gait = 'buck'; }
+        else { s.gait = gait; s.speed += Math.max(-3 * dt, Math.min(3 * dt, SPEED[gait] - s.speed)); go(s, dt); }
+        b.update(s, dt); S.when = `${gait} ${(k * dt).toFixed(2)} phase ${s.phase.toFixed(2)}`; if (i > 5) probe(S); const here = V(s.x, 0, s.z), now = { body: b.F.chest.p.clone().sub(here), head: b.head.p.clone().sub(here), tail: b.tail[4].p.clone().sub(here), FL: b.legs.FL.at.clone(), FR: b.legs.FR.at.clone(), HL: b.legs.HL.at.clone(), HR: b.legs.HR.at.clone() };
+        if (prev) for (const n in now) { const d = now[n].distanceTo(prev[n]), key = n.length === 2 ? 'hoof' : n; if (d > J[key]) { J[key] = d; at[key] = `${gait} ${(k * dt).toFixed(2)}${key === 'hoof' ? ' ' + n + ' ' + b.legs[n].mode + ' t' + b.legs[n].t.toFixed(2) + ' phase ' + s.phase.toFixed(2) : ''}`; } } prev = now; } }
+      say(J.body < 0.08 && J.hoof < 0.45 && !S.nan && S.low > -0.004 && S.joint > -1, `${coat} changes: biggest move in one frame, cm: ${Object.entries(J).map(([n, d]) => `${n} ${(d * 100).toFixed(1)} (${at[n]})`).join(', ')}; lowest ${(S.low * 100).toFixed(2)} cm, smallest joint bend ${S.joint.toFixed(1)} deg (${S.jat}), NaN ${S.nan}`); }
+    b.dispose(); }
+  // roam, ten rides of three minutes, in the arena, then in a pen
+  const body = (s) => [1.3, 0.6, 0, -0.6, -1.1].map((k) => [s.x + Math.cos(s.psi) * k, s.z - Math.sin(s.psi) * k]);
+  for (const box of [null, { x0: -4, x1: 4, z0: -3, z1: 3 }]) { let far = 0, chute = 0, hit = 0, spin = 0, still = 0, n = 0; const acts = {}, gaits = {}; for (let k = 0; k < 10; k++) { const a = k * 0.5 - 2.2, s = state({ x: box ? 0 : Math.cos(a) * 8, z: box ? 0 : Math.sin(a) * 8, psi: a * 3, speed: 2 }), av = box ? [] : [{ x: 2, z: 1, r: 0.6 }], man = V(2, 0.3, 1);
+    for (let i = 0; i < 180 * 60; i++, n++) { const psi = s.psi; roam(s, dt, { man, avoid: av, box }); far = Math.max(far, box ? Math.max(...body(s).map(([x, z]) => Math.max(box.x0 - x, x - box.x1, box.z0 - z, z - box.z1))) : Math.hypot(s.x, s.z)); if (!box) for (const [x, z] of body(s)) { if (x > -11.6 && x < -7.4 && Math.abs(z) < 1.2) chute++; if (Math.hypot(x - 2, z - 1) < 0.6) hit++; } if (Math.abs(s.psi - psi) / dt > 0.3 && s.speed < 0.25) spin++; if (s.gait === 'stand') still++; acts[s.ai.act] = (acts[s.ai.act] || 0) + 1; gaits[s.gait] = (gaits[s.gait] || 0) + 1; } }
+    say((box ? far < 0.05 : far <= 11.01) && !chute && !hit && spin / n < 0.01, `roam ${box ? 'pen 8 x 6' : 'arena'}: ${box ? 'past the rail by' : 'furthest'} ${far.toFixed(2)} m, frames in the chute ${chute}, on the man ${hit}, turning on the spot ${(100 * spin / n).toFixed(2)}%, gaits ${JSON.stringify(Object.fromEntries(Object.entries(gaits).map(([k, v]) => [k, Math.round(100 * v / n) + '%'])))}`); }
+  const pre = document.createElement('pre'); pre.textContent = out.join('\n'); document.body.append(pre); window.done = out;
+}
+
+function sheet() {
+  const gait = g('gait', 'walk'), views = g('views', 'side,three,front').split(','), cols = +g('cols', 8), rows = views.length, W = innerWidth, H = innerHeight, r = new THREE.WebGLRenderer({ canvas: c, antialias: true }); r.setSize(W, H); r.setScissorTest(true); r.shadowMap.enabled = true; r.toneMapping = THREE.NeutralToneMapping;
+  const sc = new THREE.Scene(); sc.background = new THREE.Color('#e3c591'); const sun = new THREE.DirectionalLight('#ffd9a0', 3.5); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.normalBias = 0.02; Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3 }); sc.add(sun, sun.target, new THREE.HemisphereLight('#c9dfee', '#b98d62', 1.75), new THREE.GridHelper(80, 160, '#9a7a55', '#ab8a63'));
+  const fl = new THREE.Mesh(new THREE.CircleGeometry(60, 32).rotateX(-Math.PI / 2).translate(0, -0.003, 0), new THREE.MeshStandardMaterial({ color: '#b98b5e' })); fl.receiveShadow = true; sc.add(fl);
+  const b = new Bull(g('coat', 'biscuit')).addTo(sc), ride = createRide({ bull: g('coat', 'biscuit'), seed: +g('seed', 3) }), s = gait === 'buck' ? ride.s : state({ gait, speed: +g('speed', SPEED[gait]), ...JSON.parse(g('q', '{}')) }), cam = new THREE.PerspectiveCamera(30, W / cols / (H / rows), 0.1, 100), turn = +g('turn', 0), T = +g('from', 3), step = +g('step', gait === 'buck' ? 0.11 : gait === 'stand' ? 0.5 : 1 / cadence(gait, s.speed) / cols); if (gait === 'buck') s.x = 0;
+  let k = 0, t = 0; const push = +g('bspeed', 0);
+  while (k < cols) { t += dt; if (gait === 'buck') { s.over = null; ride.step({ f: -s.A * 3, s: -s.B * 3 }); ride.step({ f: -s.A * 3, s: -s.B * 3 }); s.x += Math.cos(s.psi) * push * dt; s.z -= Math.sin(s.psi) * push * dt; } else go(s, dt, turn); b.update(s, dt);
+    if (t >= T + k * step) { views.forEach((v, j) => { const wide = +g('zoom', gait === 'buck' ? 1.35 : 1) * Math.max(1, 1.05 / (W / cols / (H / rows))), m = V(s.x + Math.cos(s.psi) * (v === 'side' ? 0.3 : 0.1), 0.85, s.z - Math.sin(s.psi) * (v === 'side' ? 0.3 : 0.1)), a = s.psi + ({ side: -Math.PI / 2, top: -0.6, front: 0.12, three: -0.75, back: Math.PI - 0.5, right: Math.PI / 2 }[v]); cam.position.set(m.x + Math.cos(a) * 6.4 * wide, 1.35, m.z - Math.sin(a) * 6.4 * wide); cam.lookAt(m); sun.position.set(m.x - 3, 6, m.z + 4); sun.target.position.copy(m); const w = W / cols, h = H / rows; r.setViewport(k * w, H - (j + 1) * h, w, h); r.setScissor(k * w, H - (j + 1) * h, w, h); r.render(sc, cam); });
+      const L = document.createElement('div'); L.style.cssText = `left:${k * W / cols + 5}px;top:3px`; L.textContent = gait === 'buck' ? `${s.move.name} ${s.phase.toFixed(2)}` : `${s.gait} ${b.ph.toFixed(2)}`; document.body.append(L); k++; } }
+  window.done = 1; window.info = 'ok';
+}
+</script>

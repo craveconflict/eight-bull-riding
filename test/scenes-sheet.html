@@ -1,0 +1,33 @@
+<!doctype html><meta charset="utf-8"><base href="/"><title>Scene sheet</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.min.js"}}</script>
+<style>body{margin:0;background:#1a120d}canvas{display:block}</style><canvas id="out"></canvas>
+<script type="module">
+// Plays a scene at a fixed step, faster than real time, and lays the frames out on one page.
+// ?s=quit&outfit=farmer&rides=3&toy=duck&cash=140&choice=keep&every=0.7&from=0&to=40&w=480&cols=4&tall=1.29 (portrait)  &skip=4 presses Escape at 4 s  &space=2 presses Space every 2 s
+// &peek=x,y,z,lx,ly,lz,fov looks from somewhere else  &at=2:x,y,z,lx,ly,lz,fov;5:... only these moments, each from its own place  &kill=3 disposes half way
+import * as THREE from 'three';
+const { loadAll } = await import('../src/actors.js'), { playScene } = await import('../src/scenes.js'); const q = new URLSearchParams(location.search), g = (k, d) => q.get(k) ?? d; await loadAll();
+const w = +g('w', 480), h = Math.round(w * +g('tall', 0.625)), cols = +g('cols', 4), every = +g('every', 0.7), from = +g('from', 0), to = +g('to', 45), max = +g('max', 40);
+const cv = document.createElement('canvas'), r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true }); r.setPixelRatio(1); r.setSize(w, h, false); r.shadowMap.enabled = true; r.toneMapping = THREE.NeutralToneMapping;
+Object.defineProperty(window, 'innerWidth', { value: w }); Object.defineProperty(window, 'innerHeight', { value: h });
+const cam = new THREE.PerspectiveCamera(44, w / h, 0.1, 400), log = [], keys = {}; let want = true, line = '', who = '', title = null, black = true, T = 0;
+const at = (g('at') || '').split(';').filter(Boolean).map((v) => v.split(':')).map(([a, b]) => [+a, b?.split(',').map(Number)]); let pk = g('peek') && g('peek').split(',').map(Number); const money = (n) => (n < 0 ? '-$' : '$') + Math.abs(Math.round(n)).toLocaleString('en-US');
+const clips = await fetch('../voices/index.json').then((r) => (r.ok ? r.json() : {}), () => ({})), speak = (who, text) => clips[`${who}|${text}`]?.[1] || 0; // real length of every recorded line
+const run = playScene(g('s', 'intro'), { camera: cam, renderer: { render: (s, c) => want && r.render(s, c) }, money, quality: g('q', 'high'), reduced: !!g('reduced'), pressed: (c) => { const v = keys[c]; keys[c] = false; return !!v; }, peek: (c) => { if (pk) { c.position.set(...pk.slice(0, 3)); c.lookAt(...pk.slice(3, 6)); c.fov = pk[6] || 30; c.updateProjectionMatrix(); } },
+  audio: g('audio') ? { speak, music: (n) => log.push(T.toFixed(1) + ' music ' + n), play: (n) => log.push(T.toFixed(1) + ' ' + n), ambience: (n) => log.push(T.toFixed(1) + ' amb ' + n), hush() {} } : { speak, music() {}, play() {}, ambience() {}, hush() {} },
+  facts: { cash: +g('cash', 140), rides: +g('rides', 3), outfit: g('outfit', 'farmer'), best: 5, bull: 'Biscuit', toy: g('toy', 'duck'), seconds: 4, cast: !!g('cast'), treats: +g('treats', 0), lastToy: g('last', g('toy', 'duck')), choice: g('choice', 'keep'), love: 50 },
+  ui: { fade: (d) => (black = d), line: (a, b) => { who = a; line = b; if (b) log.push(T.toFixed(1) + ' ' + a + ': ' + b); }, title: (a, b) => { title = a ? [a, b] : null; if (a) log.push(T.toFixed(1) + ' TITLE ' + a + ' / ' + b); } } });
+let ended = null; run.done.then(() => (ended = T)); const frames = [], step = 1 / 30; let next = from, info = null, worst = 0;
+for (T = 0; T < to && frames.length < max; T += step) {
+  if (g('skip') && T >= +g('skip') && !run.sk) { run.sk = 1; keys.Escape = true; } if (g('space') && Math.floor(T / +g('space')) !== Math.floor((T - step) / +g('space')) && T > 0.1) keys.Space = true;
+  if (at.length) { const n = at[frames.length]; if (!n) break; next = n[0]; pk = n[1]; } want = T >= next || T < step; const t0 = performance.now(); run.frame(step); worst = Math.max(worst, performance.now() - t0); for (let i = 0; i < 6; i++) await null; await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
+  if (g('kill') && T >= +g('kill')) { run.dispose(); for (let i = 0; i < 5; i++) run.frame(step); break; }
+  if (T >= next) { next += every; const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(cv, 0, 0); if (black) { x.fillStyle = 'rgba(0,0,0,.4)'; x.fillRect(0, 0, w, h); }
+    x.fillStyle = '#160e0a'; x.fillRect(0, 0, w, h * 0.11); x.fillRect(0, h * 0.89, w, h * 0.11); x.textAlign = 'center'; if (line) { x.font = `600 ${h * 0.034}px sans-serif`; const tw = x.measureText(line).width; x.fillStyle = 'rgba(22,14,10,.88)'; x.fillRect(w / 2 - tw / 2 - 12, h * 0.8, tw + 24, h * 0.062); x.fillStyle = '#f3e2c0'; x.fillText(line, w / 2, h * 0.842); x.fillStyle = '#a63d2f'; x.fillRect(w / 2 - 26, h * 0.76, 52, h * 0.042); x.fillStyle = '#fff'; x.font = `900 ${h * 0.03}px serif`; x.fillText(who, w / 2, h * 0.79); }
+    if (title) { x.shadowColor = '#2b1d16'; x.shadowOffsetY = h * 0.007; x.shadowBlur = 2; x.fillStyle = '#f3e2c0'; let fs = h * 0.17; x.font = `900 ${fs}px Rockwell,Georgia,serif`; if (x.measureText(title[0]).width > w * 0.96) { fs *= (w * 0.96) / x.measureText(title[0]).width; x.font = `900 ${fs}px Rockwell,Georgia,serif`; } x.fillText(title[0], w / 2, h * 0.3); x.font = `600 ${h * 0.032}px sans-serif`; x.fillText(title[1], w / 2, h * 0.37); x.shadowColor = 'transparent'; }
+    x.textAlign = 'left'; x.fillStyle = '#fff'; x.font = '11px monospace'; x.fillText(T.toFixed(1) + (ended !== null ? ' done' : ''), 5, 12); frames.push(c); info = { ...r.info.render }; }
+  if (ended !== null && T > ended + +g('tail', 1.4)) break;
+}
+const rows = Math.max(1, Math.ceil(frames.length / cols)), o = document.getElementById('out'); o.width = cols * w; o.height = rows * h; const x = o.getContext('2d'); frames.forEach((c, i) => x.drawImage(c, (i % cols) * w, Math.floor(i / cols) * h));
+window.report = { ended, frames: frames.length, info, worst: Math.round(worst), size: [o.width, o.height], log }; window.ready = true;
+</script>

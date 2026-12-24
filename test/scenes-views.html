@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><base href="/"><title>Many looks at one place</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.min.js"}}</script><canvas id="out"></canvas>
+<script type="module">
+// ?v=x,y,z,lx,ly,lz,fov;x,y,z,...  &arena=1  the fairground (or arena) from several places on one page
+import * as THREE from 'three'; const { loadAll } = await import('../src/actors.js'), { fairground } = await import('../src/fair.js'), { buildArena } = await import('../src/world.js'); const q = new URLSearchParams(location.search); await loadAll();
+const w = +(q.get('w') || 640), h = Math.round(w * 0.625), cols = +(q.get('cols') || 3), cv = document.createElement('canvas'), r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true }); r.setSize(w, h, false); r.shadowMap.enabled = true; r.toneMapping = THREE.NeutralToneMapping; const s = new THREE.Scene(), f = q.get('arena') ? buildArena(s, { quality: 'high' }) : fairground(s, {}), cam = new THREE.PerspectiveCamera(35, w / h, 0.1, 400), V = q.get('v').split(';').map((v) => v.split(',').map(Number)); f.tick(0.03, cam.position); await new Promise((r) => setTimeout(r, 600));
+const o = document.getElementById('out'); o.width = cols * w; o.height = Math.ceil(V.length / cols) * h; const x = o.getContext('2d'); V.forEach((v, i) => { cam.position.set(...v.slice(0, 3)); cam.lookAt(...v.slice(3, 6)); cam.fov = v[6] || 35; cam.updateProjectionMatrix(); r.render(s, cam); x.drawImage(cv, (i % cols) * w, Math.floor(i / cols) * h); }); window.report = { log: [], n: V.length }; window.ready = true;
+</script>

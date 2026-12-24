@@ -1,0 +1,41 @@
+<!doctype html><meta charset="utf-8"><title>Arm wall</title><base href="/">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.min.js"}}</script>
+<style>body{margin:0;background:#2b1d16}canvas{display:block}div{position:absolute;font:11px monospace;color:#2b1d16;background:#fff9;padding:0 3px}</style><canvas id="c"></canvas>
+<script type="module">
+// Arms only, close up. ?who=woman,colt&pose=hang,walk3&side=L&size=260 one row a picture: front, outside, back, inside.
+// &at=wrist|elbow|hand|shoulder goes closer still (&near=0.6 closer again), &skip=20 starts further down the list, &angles=front,back picks columns, &wide=1 square pictures.
+// The body is cut away in the inside picture, with &cut=1 in all of them. Crowd people as the stands draw them: ?who=crowd0&pose=bench
+import * as THREE from 'three';
+import { loadAll, Human } from '/src/actors.js';
+import { lights } from '/src/world.js';
+import { surface } from '/src/materials.js';
+import { V, Q, WHO, POSES, strike, topo, skinned, turnOf } from '/test/arms-cast.js';
+const q = new URLSearchParams(location.search), g = (k, d) => q.get(k) ?? d, who = g('who', Object.keys(WHO).join()).split(','), want = g('pose', 'hang').split(','), side = g('side', 'L'), px = +g('size', 260), pw = Math.round(px * +g('wide', 0.66)),  at = g('at', ''), cols = g('angles', 'front,outside,back,inside').split(','), W = innerWidth, H = innerHeight, across = Math.max(1, Math.floor(W / (pw * cols.length))), room = across * Math.floor(H / px);
+await loadAll(); const r = new THREE.WebGLRenderer({ canvas: c, antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); r.setScissorTest(true); r.shadowMap.enabled = true; r.toneMapping = THREE.NeutralToneMapping;
+const sc = new THREE.Scene(); sc.background = new THREE.Color('#dcc6a2'); const sun = lights(sc, [-9, 7.5, 6], 1.6), D = sun.userData.dir, fill = sc.children.find((x) => x.isDirectionalLight && x !== sun), fl = new THREE.Mesh(new THREE.CircleGeometry(90, 40).rotateX(-Math.PI / 2), surface('dirt', '#b98b5e')); fl.receiveShadow = true; sc.add(fl);
+let n = 0, skip = +g('skip', 0); const list = [];
+function row(label, pts, yaw, k, low, skirt) { // pts: every corner that has to be in the picture
+  list.push(label); if (skip-- > 0 || n >= room) return; const x0 = (n % across) * pw * cols.length, y0 = Math.floor(n / across) * px; n++;
+  cols.forEach((name, i) => {
+    const a = yaw + { front: 0, outside: k * Math.PI / 2, back: Math.PI, inside: -k * Math.PI / 2 }[name], el = low ? 0.95 : 0.12, d = V(Math.sin(a) * Math.cos(el), Math.sin(el), Math.cos(a) * Math.cos(el)), rt = V(Math.cos(a), 0, -Math.sin(a)), up = V().crossVectors(d, rt), b = [1e9, -1e9, 1e9, -1e9, -1e9]; for (const p of pts) { const u = p.dot(rt), v = p.dot(up), w = p.dot(d); b[0] = Math.min(b[0], u); b[1] = Math.max(b[1], u); b[2] = Math.min(b[2], v); b[3] = Math.max(b[3], v); b[4] = Math.max(b[4], w); }
+    const f = V().addScaledVector(rt, (b[0] + b[1]) / 2).addScaledVector(up, (b[2] + b[3]) / 2).addScaledVector(d, b[4]), half = Math.max(((b[1] - b[0]) * px) / pw, b[3] - b[2]) / 2 * 1.06, dist = half / Math.tan(0.175), cam = new THREE.PerspectiveCamera(20.05, pw / px, name === 'inside' || g('cut') ? Math.max(0.02, dist - 0.015) : 0.02, 60); cam.position.copy(f).addScaledVector(d, dist); cam.up.copy(up); cam.lookAt(f);
+    D.set(Math.sin(a + 0.75) * 10.8, 7.5, Math.cos(a + 0.75) * 10.8); sun.follow(f); fill.position.set(Math.sin(a - 1.9) * 8.5, 3.5, Math.cos(a - 1.9) * 8.5); const X = x0 + i * pw, Y = H - y0 - px; if (skirt) skirt.visible = name !== 'inside'; r.setViewport(X, Y, pw, px); r.setScissor(X + 1, Y + 1, pw - 2, px - 2); r.render(sc, cam);
+    const e = document.createElement('div'); e.style.cssText = `left:${X + 2}px;top:${y0 + 2}px`; e.textContent = i ? name : `${label} ${name}`; document.body.append(e); });
+}
+const LIMIT = { wrist: ['Wrist', 0.085], elbow: ['LowerArm', 0.12], hand: ['Middle2', 0.115], shoulder: ['UpperArm', 0.16] }, near = +g('near', 1);
+for (const w of who) {
+  if (want.includes('bench')) { await bench(w); if (want.length === 1) continue; }
+  const h = new Human(...WHO[w]); sc.add(h.root); const T = topo(h);
+  for (const p of POSES) { const mine = want.filter((x) => x === p || x.replace(/\d+$/, '') === p || x.split(' ')[0] === p); if (!mine.length && g('pose') !== 'all') continue;
+    strike(w, h, p, sc, (name, o) => { if (g('pose') !== 'all' && !mine.some((x) => x === p || x === name)) return; for (const s of (o.sides || ['L', 'R']).filter((x) => side === 'both' || x === side || (o.link && o.sides[0] === x))) { const i = s === 'L' ? 0 : 1; let pts = skinned(h, T, T.arm[i]).flat(); if (at) { const [b, R] = LIMIT[at], m = h.worldOf(`${b}.${s}`); pts = [-1, 1].flatMap((e) => [V(e, 0, 0), V(0, e, 0), V(0, 0, e)]).map((x) => x.multiplyScalar(R * near).add(m)); }
+      const f = V(0, 0, 1).applyQuaternion(turnOf(h, 'Chest')); row(`${w} ${name} ${s}`, pts, Math.atan2(f.x, f.z), i ? -1 : 1, o.low, h.skirt?.mesh); } }); }
+  h.dispose();
+}
+// people in the stands, at the size and with the corners the game draws
+async function bench(w) {
+  const { Crowd, FOLK, POSES: P, sheet } = await import('/src/crowd.js'), look = WHO[w][0], k = FOLK.findIndex((f) => f.look === look), def = FOLK[k]; if (!def) return; if (!bench.c) { bench.c = new Crowd(sc, Array.from({ length: 70 }, (_, i) => ({ x: 40 + (i % 10) * 25, y: 0.433, z: Math.floor(i / 10) * -25, yaw: 0 }))); }
+  const crowd = bench.c, m = crowd.people.find((p) => p.row === k * P.length), M = new THREE.Matrix4().fromArray(crowd.sets[k].mats, m.i * 16), h = new Human(look); h.floor = -0.433; h.fist('L', 0.95); h.fist('R', 0.95); const T = topo(h), s = side === 'both' ? 'L' : side, i = s === 'L' ? 0 : 1;
+  for (const p of g('bench', 'rest,yay1,clap2,shout,wince').split(',')) { const x = def.sheets[p], leg = h.len.ul + h.len.ll - 0.838; h.pose(sheet(x.pelvis[1] - Math.min(x.ankleL[1], x.ankleR[1]) > 0.55 ? { ...x, pelvis: [x.pelvis[0], x.pelvis[1] + leg, x.pelvis[2]] } : x)); m.a = m.b = P.indexOf(p); m.t = 1; m.head = 0; crowd.sets[k].all.iPose.array.set([m.row + m.a, m.row + m.a, 1, 0], m.i * 4); row(`${w} bench ${p} ${s}`, skinned(h, T, T.arm[i]).flat().map((v) => v.applyMatrix4(M)), 0, i ? -1 : 1); } h.dispose();
+}
+window.done = { shown: n, of: list.length, list: list.slice(0, 200) };
+</script>

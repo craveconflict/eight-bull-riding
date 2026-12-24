@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><base href="/"><title>Gesture sheet</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.min.js"}}</script>
+<style>body{margin:0;background:#cbb38c}canvas{display:block}i{position:absolute;font:12px monospace;color:#2b1d16}</style><canvas id="c"></canvas>
+<script type="module">
+// ?look=farmer&g=rest,hips,fold&view=0.5&base=stand&one=R (that hand only)   every gesture side by side
+import * as THREE from 'three';
+const { loadAll, Human } = await import('../src/actors.js'), { Actor, HANDS } = await import('../src/scenes.js'), { surface } = await import('../src/materials.js');
+const q = new URLSearchParams(location.search), g = (k, d) => q.get(k) ?? d; await loadAll();
+const names = g('g', Object.keys(HANDS).join()).split(','), cols = +g('cols', 6), rows = Math.ceil(names.length / cols), W = innerWidth, H = innerHeight;
+const r = new THREE.WebGLRenderer({ canvas: c, antialias: true }); r.setSize(W, H); r.setScissorTest(true); r.shadowMap.enabled = true; r.toneMapping = THREE.NeutralToneMapping;
+const sc = new THREE.Scene(); sc.background = new THREE.Color('#d8c39c'); const sun = new THREE.DirectionalLight('#ffe2b0', 3.2); sun.position.set(-3, 5, 4); sun.castShadow = true; Object.assign(sun.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2 }); sc.add(sun, new THREE.HemisphereLight('#cfe0ea', '#9a7a55', 1.7));
+const fl = new THREE.Mesh(new THREE.CircleGeometry(20, 32).rotateX(-Math.PI / 2), surface('dirt', '#b98b5e')); fl.receiveShadow = true; sc.add(fl);
+const a = new Actor(new Human(g('look', 'farmer'), { hatless: !!g('hatless') }), 0, 0, 0); sc.add(a.h.root); const cam = new THREE.PerspectiveCamera(+g('fov', 26), (W / cols) / (H / rows), 0.1, 50), v = +g('view', 0.5), dist = +g('dist', 3.6), ty = +g('ty', 1.0);
+if (g('base')) a.to(g('base'), 0.01); a.seat = +g('seat', 0.46); if (g('mood')) a.mood(g('mood'));
+names.forEach((n, i) => { a.do(g('one') ? { L: g('one') === 'L' ? n : 'rest', R: g('one') === 'L' ? 'rest' : n } : n, 0.01); for (let k = 0; k < 40; k++) a.tick(1 / 60); const w = W / cols, h = H / rows, x = (i % cols) * w, y = Math.floor(i / cols) * h; cam.position.set(Math.sin(v) * dist, ty + 0.25, Math.cos(v) * dist); cam.lookAt(0, ty, 0); r.setViewport(x, H - y - h, w, h); r.setScissor(x, H - y - h, w, h); r.render(sc, cam); const e = document.createElement('i'); e.textContent = n; e.style.cssText = `left:${x + 6}px;top:${y + 4}px`; document.body.append(e); });
+window.done = true;
+</script>

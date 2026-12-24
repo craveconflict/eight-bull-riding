@@ -1,0 +1,26 @@
+<!doctype html><meta charset="utf-8"><base href="/"><title>Scene check</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.min.js"}}</script>
+<script type="module">
+// Every scene, every outfit, played to the end without drawing. Then skipped, tapped through with Space and thrown away half way.
+// ?len=a or b for how long each scene really lasts with the recorded voices. Looks for errors, NaN, hands or feet that wander off, scenes that never end. ?part=0 for skips, ?s=quit&o=024 for one scene in some outfits
+import * as THREE from 'three'; import { loadAll } from '../src/actors.js'; import { playScene, NAMES } from '../src/scenes.js';
+const errs = [], q = new URLSearchParams(location.search), was = console.error; console.error = (...a) => { errs.push(cur + ' ' + a.map((x) => x?.stack?.split('\n').slice(0, 3).join(' | ') || x).join(' ')); was(...a); }; addEventListener('error', (e) => errs.push(cur + ' ' + e.message)); addEventListener('unhandledrejection', (e) => errs.push(cur + ' reject ' + e.reason?.message));
+let cur = ''; const miss = new Set(), clips = q.get('len') ? await fetch('../voices/index.json').then((r) => r.json()) : {}; await loadAll(); const out = [], cam = new THREE.PerspectiveCamera(), money = (n) => '$' + n, tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
+async function go(name, f, { skip, space, kill, quality = 'high' } = {}) {
+  cur = `${name} ${JSON.stringify(f)} ${skip ? 'skip' + skip : ''}${space ? 'space' : ''}${kill ? 'kill' + kill : ''}${quality}`; const keys = {}; let title = null, done = null, T = 0, lines = 0, slow = 0, after = 0;
+  const run = playScene(name, { camera: cam, renderer: { render() {} }, money, quality, pressed: (c) => { const v = keys[c]; keys[c] = false; return !!v; }, peek() {}, reduced: false, audio: { speak: (who, text) => (q.get('len') ? clips[`${who}|${text}`]?.[1] || (miss.add(`${who}|${text}`), 0) : 0.1), music() {}, play() {}, ambience() {}, hush() {} }, facts: { cash: 140, rides: 1, outfit: 'farmer', toy: 'duck', lastToy: 'duck', choice: 'keep', ...f }, ui: { fade() {}, line: (a, b) => { if (kill && T > kill) after++; if (b) lines++; }, title: (a) => { if (kill && T > kill) after++; if (a) title = a; } } });
+  run.done.then(() => (done = T)); let far = 0, bad = 0;
+  for (; T < 75 && done === null; T += 1 / 20) { if (skip && T >= skip) keys.Escape = true; if (space && Math.round(T * 20) % 9 === 8) keys.Space = true; const t0 = performance.now(); run.frame(1 / 20); if (T > 0.2) slow = Math.max(slow, performance.now() - t0); await tick();
+    for (const o of run.cast) { const P = o.h.points; if (o.off) continue; for (const n of ['handL', 'handR', 'ankleL', 'ankleR', 'head']) { const p = P[n]; if (!isFinite(p.x)) bad++; else if (p.y < -0.06) far = Math.max(far, -p.y); } }
+    if (kill && T >= kill) { run.dispose(); for (let i = 0; i < 4; i++) { run.frame(1 / 20); await tick(); } done = -1; } }
+  if (!kill) { for (let i = 0; i < 10; i++) run.frame(1 / 20); run.dispose(); } if (done === null) errs.push(cur + ' never ends'); if (bad) errs.push(cur + ' NaN ' + bad); if (far > 0.1) errs.push(cur + ' under ground ' + far.toFixed(2)); if (after) errs.push(cur + ' writes after dispose'); if (skip && done > skip + 0.3) errs.push(cur + ' slow skip ' + done.toFixed(2));
+  out.push(`${name} ${f.outfit || ''}${f.toy || ''}${f.choice || ''} r${f.rides ?? 1} ${skip ? 'skip' : space ? 'space' : kill ? 'kill' : ''} ${done === null ? 'NEVER' : done.toFixed(1)}s ${lines}l ${title || ''}`);
+}
+const O = ['farmer', 'casual', 'suit', 'swat', 'astronaut'], jobs = [];
+const LEN = { a: [['intro', {}], ['prize', { toy: 'button', rides: 1 }], ['prize', { toy: 'sock', rides: 1 }], ['arm', {}], ['tooth', { rides: 0 }], ['tooth', {}], ['hat', {}], ['stretcher', {}], ['hospital', {}]], b: [['rival', {}], ['died', { rides: 0 }], ['died', {}], ['broke', {}], ['quit', {}], ['quit', { choice: 'gift' }], ['win', {}]] };
+if (q.get('len')) jobs.push(...LEN[q.get('len')]);
+else if (q.get('part') === '0') for (const n of NAMES) jobs.push([n, {}, { skip: 1.5 }], [n, { rides: 2, choice: 'gift' }, { space: 1 }], [n, {}, { kill: 3.3 }], [n, {}, { skip: 0.1 }]);
+else { const n = q.get('s'); for (const [i, o] of O.entries()) if (!q.get('o') || q.get('o').includes(i)) jobs.push([n, { outfit: o, rides: i, cast: i % 2 === 0, treats: i > 2 ? 2 : 0, lastToy: i ? 'frog' : null, choice: i % 2 ? 'gift' : 'keep', toy: ['button', 'potato', 'bear', 'goose', 'gerald'][i] }, { quality: i % 2 ? 'low' : 'high' }]); }
+for (const j of jobs) { try { await go(...j); } catch (e) { errs.push(cur + ' THROW ' + e.stack.split('\n').slice(0, 3).join(' | ')); } }
+window.report = { log: [...out, ...[...miss].map((m) => 'no voice: ' + m), 'ERRORS ' + errs.length, ...new Set(errs)] }; window.ready = true;
+</script><canvas id="out" width="4" height="4"></canvas>

@@ -1,0 +1,13 @@
+// like shot.mjs, but waits for window.ready and saves the #out canvas at full size
+import { spawn } from 'node:child_process'; import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'; import { tmpdir } from 'node:os'; import path from 'node:path';
+const [url, out] = process.argv.slice(2), dir = mkdtempSync(path.join(tmpdir(), 'shot-')), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const p = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--window-size=1000,700', '--mute-audio', '--no-first-run', '--use-angle=metal', '--enable-gpu', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+const end = (c) => { p.kill(); setTimeout(() => { try { rmSync(dir, { recursive: true, force: true }); } catch {} process.exit(c); }, 200); }; setTimeout(() => { console.error('timed out'); end(1); }, 100000).unref();
+const port = await new Promise((r) => { let s = ''; p.stderr.on('data', (d) => { s += d; const m = s.match(/127\.0\.0\.1:(\d+)/); if (m) r(m[1]); }); });
+const page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page'), ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));
+let id = 0; const wait = {}, errs = []; ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) return wait[m.id]?.(m); if (m.method === 'Runtime.exceptionThrown') errs.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) errs.push(m.params.type + ': ' + m.params.args.map((a) => a.value ?? a.description).join(' ')); };
+const cdp = (method, params = {}) => new Promise((r) => { wait[++id] = r; ws.send(JSON.stringify({ id, method, params })); }), ev = async (x) => (await cdp('Runtime.evaluate', { expression: x, returnByValue: true })).result.result?.value;
+await cdp('Runtime.enable'); await cdp('Page.enable'); await cdp('Page.navigate', { url });
+for (let i = 0; i < 300 && !(await ev('window.ready')); i++) { await sleep(300); if (errs.length && i > 20 && !(await ev('window.ready')) && i > 60) break; }
+const rep = await ev('window.report'); if (rep) { const { log, ...r } = rep; console.log(JSON.stringify(r)); if (!process.argv[4]) console.log(log.join('\n')); const d = await ev("document.getElementById('out').toDataURL('image/jpeg',.88)"); writeFileSync(out, Buffer.from(d.split(',')[1], 'base64')); } else console.log('no report');
+if (errs.length) console.log('PAGE ERRORS\n' + [...new Set(errs)].slice(0, 12).join('\n')); end(0);

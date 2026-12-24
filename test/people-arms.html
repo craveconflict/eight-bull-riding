@@ -1,0 +1,83 @@
+<!doctype html><meta charset="utf-8"><title>Arms</title><base href="/">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.min.js"}}</script>
+<style>body{margin:0;background:#cbb38c}canvas{display:block}div{position:absolute;font:11px monospace;color:#2b1d16}</style><canvas id="c"></canvas>
+<script type="module">
+// Close-ups of arms: ?look=woman,colt&only=head,neck&views=0,90,180. One row a pose. Hands are given in the upright chest-free frame (metres, his left is +x).
+// Also: a:hips (a gesture from scenes.js), w0 to w7 (eight moments of an actor's step), c:Walk@0.4 (a clip), point, prop. ?check=1 gives numbers instead: window.done = { fails, worst }.
+import * as THREE from 'three';
+import { loadAll, Human, SIDES } from '/src/human.js';
+import { rig } from '/test/people-sheets.js';
+await loadAll(); const q = new URLSearchParams(location.search), g = (k, d) => q.get(k) ?? d, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion(), DEG = 180 / Math.PI;
+const r = new THREE.WebGLRenderer({ canvas: c, antialias: true }); r.setScissorTest(true); r.shadowMap.enabled = true; r.toneMapping = THREE.ACESFilmicToneMapping;
+const sc = new THREE.Scene(); sc.background = new THREE.Color('#d8c39c'); const sun = new THREE.DirectionalLight('#ffe2b0', 3.6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = 0.01; Object.assign(sun.shadow.camera, { left: -1.2, right: 1.2, top: 1.2, bottom: -1.6 }); sc.add(sun, sun.target, new THREE.HemisphereLight('#cfe0ea', '#9a7a55', 1.5));
+// u = how high a shoulder is, so both sizes are asked for the same thing
+export const ARMS = {
+  hang: () => ({}),
+  up: (u) => ({ handL: [0.2, u + 0.5, 0.05], handR: [-0.2, u + 0.5, 0.05], handDirL: [0, 1, 0], handDirR: [0, 1, 0], palmL: [-0.3, 0, 1], palmR: [0.3, 0, 1], elbowL: [1, 0, -0.2], elbowR: [-1, 0, -0.2] }),
+  tee: (u) => ({ handL: [0.7, u, 0.02], handR: [-0.7, u + 0.15, 0.02], handDirL: [1, 0, 0], handDirR: [-1, 0.2, 0], palmL: [0, -1, 0], palmR: [0, -1, 0] }),
+  head: (u, T) => ({ handL: [0.03, T, 0.0], handR: [-0.03, T, -0.02], handDirL: [-0.8, 0.3, -0.2], handDirR: [0.8, 0.3, -0.2], palmL: [0, -1, 0], palmR: [0, -1, 0], elbowL: [1, 0.1, 0.2], elbowR: [-1, 0.1, 0.2] }),
+  brim: (u, T) => ({ handR: [-0.12, T - 0.06, 0.12], handDirR: [0.5, 0.6, 0.1], palmR: [0.8, -0.2, -0.3], elbowR: [-1, -0.2, 0.3] }),
+  neck: (u) => ({ handL: [0.02, u + 0.1, -0.08], handDirL: [-0.8, 0, -0.5], palmL: [0, 0, 1], elbowL: [1, 0.5, 0.2] }),
+  fold: (u) => ({ handL: [-0.13, u - 0.2, 0.2], handR: [0.14, u - 0.24, 0.17], handDirL: [-0.95, 0.25, -0.1], handDirR: [0.95, 0.1, -0.1], palmL: [0, 0, -1], palmR: [0, 0, -1], elbowL: [0.8, -0.7, 0.2], elbowR: [-0.8, -0.7, 0.2] }),
+  point: (u) => ({ handR: [-0.2, u + 0.02, 0.62], handDirR: [0, 0.05, 1], palmR: [0, -1, 0], handL: [0.24, u - 0.42, 0.03], handDirL: [-0.6, -0.2, -0.3], palmL: [-1, 0, 0], elbowL: [1, 0, -0.5] }),
+  hip: (u) => ({ handL: [0.17, u - 0.42, 0.06], handR: [-0.17, u - 0.42, 0.06], handDirL: [-0.5, -0.3, 0.5], handDirR: [0.5, -0.3, 0.5], palmL: [-1, 0, -0.3], palmR: [1, 0, -0.3], elbowL: [1, 0, -0.4], elbowR: [-1, 0, -0.4] }),
+  link: (u) => ({ handL: [0.36, u - 0.28, 0.22], handDirL: [0.5, -0.2, 0.7], palmL: [-0.3, -0.9, 0], elbowL: [0.6, -0.8, -0.4], handR: [0.3, u - 0.24, 0.24], handDirR: [0.9, -0.1, 0.4], palmR: [0, -0.9, -0.3], elbowR: [-0.6, -0.8, 0] }),
+  chin: (u) => ({ handR: [-0.02, u + 0.13, 0.17], handDirR: [0.2, 0.8, -0.3], palmR: [0.2, 0.2, -1], elbowR: [-0.5, -1, 0.2], handL: [-0.1, u - 0.25, 0.2], handDirL: [-0.9, 0.1, 0], palmL: [0, 0.2, -1] }),
+  wild: (u) => ({ handL: [-0.35, u + 0.3, -0.3], handDirL: [0, -1, -0.4], palmL: [0, 1, 0], elbowL: [-1, 0.6, 0], handR: [0.1, u - 0.2, -0.35], handDirR: [0, 1, 0], palmR: [1, 0, 0], elbowR: [1, 1, 0.3] }),
+};
+const stand = (m) => ({ pelvis: [0, m.crotch.y, 0], ankleL: [0.1, 0.075, 0], ankleR: [-0.1, 0.075, 0], handL: [0.26, m.crotch.y - 0.02, 0.08], handR: [-0.26, m.crotch.y - 0.02, 0.08] });
+let S; const actor = async (h) => { S ||= await import('/src/scenes.js'); const a = new S.Actor(h, 0, 0, 0); a.tick(0); return a; };
+const run = (a, s) => { for (let i = 0; i < Math.round(s * 60); i++) a.tick(1 / 60); };
+// put somebody into a named pose; returns where the camera should look from (a yaw) and at
+async function put(h, n, curl) {
+  if (n.startsWith('c:')) { const [clip, t] = n.slice(2).split('@'); h.stand(0, 0, 0); h.play(clip, { fade: 0 }); h.tick(0.0001); for (let i = 0; i < Math.round((t ?? 0.4) * 60); i++) h.tick(1 / 60); return; }
+  if (/^(a:|w\d|point$|prop$)/.test(n)) { const a = await actor(h); h.act = a;
+    if (n[0] === 'w') { a.walk([0, 30], { sp: +g('sp', 1.1) }); run(a, 1.5); const to = +n[1] / 8; for (let i = 0; i < 200 && Math.abs(((a.ph - to + 1.5) % 1) - 0.5) > 0.012; i++) a.tick(1 / 120); }
+    else if (n === 'point') { a.do({ R: (o, k, t, F) => ({ at: h.points.shoulderR.clone().add(V(-0.12, 0.05, 0.43)), dir: V(-0.25, 0.1, 1), palm: V(0.5, -0.8, 0), el: V(-0.6, -0.8, -0.3), curl: 1.25, point: true, still: true }) }); run(a, 1); }
+    else if (n === 'prop') { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.5, 8), new THREE.MeshStandardMaterial({ color: '#7b5738' })); sc.add(m); h.prop = m; a.do({ R: 'hold' }); a.give('R', m, [0, 0.08, 0]); run(a, 1); }
+    else { a.do(n.slice(2)); run(a, 1); } return; }
+  const u = h.m.rest['UpperArm.L'].p.y, T = h.m.rest.Head.p.y + 0.22 * h.sc; h.fist('L', curl); h.fist('R', curl); h.strike(rig(h, { x: 0, y: 0, z: 0, yaw: 0 }, { ...stand(h), ...ARMS[n](u, T) }), 0.01);
+}
+window.show = async (o = {}) => {
+  document.querySelectorAll('div').forEach((x) => x.remove()); const looks = (o.look || g('look', 'woman')).split(','), names = (o.only || g('only', 'up,tee,head,neck,fold,link')).split(',').flatMap((n) => looks.map((l) => [l, n])), views = (o.views || g('views', '0,50,120,180')).split(',').map(Number), cols = +(o.cols || g('cols', 2)), W = innerWidth, H = innerHeight, C = cols * views.length, R = Math.ceil(names.length / cols), w = W / C, hh = H / R, rep = {}; r.setSize(W, H);
+  for (const [i, [look, n]] of names.entries()) { const m = new Human(look, { cast: !!g('cast') }); sc.add(m.root); await put(m, n, o.curl ?? +g('curl', 0.3)); m.root.updateMatrixWorld(true); const fo = o.focus || g('focus'), u = m.m.rest['UpperArm.L'].p.y, at = m.worldOf('Chest').setY(0), f = fo ? m.worldOf(fo) : at.add(V(0, u + +(o.up ?? g('up', 0.02)), 0)), d = +(o.d || g('d', 2.5));
+    rep[`${look} ${n}`] = angles(m);
+    views.forEach((a, k) => { const cam = new THREE.PerspectiveCamera(28, w / hh, 0.05, 30), t = a * Math.PI / 180, x = ((i % cols) * views.length + k) * w, y = H - (Math.floor(i / cols) + 1) * hh; cam.position.set(f.x + Math.sin(t) * d, f.y + +(o.y ?? g('y', 0.35)), f.z + Math.cos(t) * d); cam.lookAt(f); sun.position.set(f.x + Math.sin(t + 0.6) * 4, f.y + 4, f.z + Math.cos(t + 0.6) * 4); sun.target.position.copy(f); r.setViewport(x, y, w, hh); r.setScissor(x, y, w, hh); r.render(sc, cam); const L = document.createElement('div'); L.style.cssText = `left:${x + 3}px;top:${Math.floor(i / cols) * hh + 2}px`; L.textContent = `${look} ${n} ${a}`; document.body.append(L); }); m.prop?.removeFromParent(); m.dispose(); }
+  return rep;
+};
+// what the drawn bones really do, in degrees: [upper arm off straight down: out, forward] elbow bend, forearm twist, wrist up/down, wrist sideways, palm towards the body
+const world = (h, n) => h.m.bones[n].getWorldQuaternion(Q()).multiply(h.m.rest[n].q.clone().invert());
+function angles(h) {
+  const cq = world(h, 'Chest'), ci = cq.clone().invert(), o = {}, asin = (x) => Math.asin(Math.max(-1, Math.min(1, x))) * DEG; for (const [s, k] of SIDES) {
+    const S = h.worldOf(`UpperArm.${s}`), E = h.worldOf(`LowerArm.${s}`), W = h.worldOf(`Wrist.${s}`), u = E.clone().sub(S).normalize(), f = W.clone().sub(E).normalize(), uq = world(h, `UpperArm.${s}`), wq = world(h, `Wrist.${s}`), hd = h.axis[s][2].clone().applyQuaternion(wq), pv = V(0, -1, 0).applyQuaternion(wq); pv.addScaledVector(hd, -pv.dot(hd)).normalize();
+    const ul = u.clone().applyQuaternion(ci), hf = f.clone().applyQuaternion(uq.clone().invert()), pole = V(0, 0, -1).applyQuaternion(uq).applyQuaternion(ci);
+    o[s] = { out: Math.atan2(ul.x * k, -ul.y) * DEG, fwd: Math.atan2(ul.z, -ul.y) * DEG, lift: Math.acos(-ul.y) * DEG, elbow: u.angleTo(f) * DEG, hinge: asin(hf.y), back: hf.z, bend: hd.angleTo(f) * DEG, up: asin(f.dot(pv)), side: asin(f.dot(V().crossVectors(hd, pv))), palm: pv.applyQuaternion(ci).toArray().map((x) => +x.toFixed(2)).join(' '), pole: pole.toArray().map((x) => +x.toFixed(2)).join(' ') }; for (const n in o[s]) if (typeof o[s][n] === 'number') o[s][n] = +o[s][n].toFixed(n === 'back' ? 2 : 0); }
+  return o;
+}
+window.angles = angles; window.H = { Human, THREE, sc, put };
+// Numbers. Rest and walking against what a real arm does, limits everywhere, and jumps: a hand led along smooth paths; a jump that does not
+// shrink when the step is cut finer and finer is a pop.
+async function check() {
+  const fails = {}, worst = {}, seen = (k, v, where, max) => { if (!(v <= (worst[k]?.[0] ?? -Infinity))) worst[k] = [+v.toFixed(2), where]; if (!(v <= max)) (fails[k] ||= []).push(`${where} ${v.toFixed(2)}`); }, band = (k, v, a, b, where) => { seen(`${k}, over ${b}`, v - b, where, 0); seen(`${k}, under ${a}`, a - v, where, 0); };
+  const limits = (h, at) => { h.root.updateMatrixWorld(true); const A = angles(h); for (const s in A) { const a = A[s], w = `${at} ${s}`; seen('elbow fold', a.elbow, w, 147); if (a.elbow > 12) { seen('elbow off its hinge', Math.abs(a.hinge), w, 13); seen('elbow bent backwards', -a.back, w, 0); } seen('wrist, 1 = at its limit', Math.hypot(a.up / 45, a.side / 20), w, 1.12); } return A; };
+  for (const look of g('who', 'woman,farmer,colt,gateman,folk2,folk7').split(',').filter(Boolean)) {
+    const h = new Human(look), a = await actor(h); run(a, 1); let A = limits(h, `${look} rest`); for (const s in A) { const x = A[s], w = `${look} ${s}`; band('rest: elbow bend', x.elbow, 12, 22, w); band('rest: upper arm off vertical', x.lift, 4, 18, w); seen('rest: wrist', x.bend, w, 10); }
+    const mm = {}; a.walk([0, 60], { sp: 1.1 }); run(a, 1.5); for (let i = 0; i < 160; i++) { a.tick(1 / 60); A = limits(h, `${look} walk`); for (const s in A) { const m = (mm[s] ||= { e: [180, 0], f: [90, -90] }), x = A[s]; m.e = [Math.min(m.e[0], x.elbow), Math.max(m.e[1], x.elbow)]; m.f = [Math.min(m.f[0], x.fwd), Math.max(m.f[1], x.fwd)]; seen('walk: wrist', x.bend, `${look} ${s}`, 14); } } for (const s in mm) { band('walk: elbow, most', mm[s].e[1], 25, 36, `${look} ${s}`); band('walk: elbow, least', mm[s].e[0], 4, 14, `${look} ${s}`); band('walk: swing of the upper arm', mm[s].f[1] - mm[s].f[0], 18, 50, `${look} ${s}`); }
+    a.finish(); for (const n of Object.keys(S.HANDS)) { a.do(n); for (let i = 0; i < 40; i++) { a.tick(1 / 60); if (i % 3 === 0) limits(h, `${look} ${n}`); } }
+    for (const c of ['Walk', 'Run', 'Idle', 'Idle_Neutral', 'Wave', 'Interact', 'Punch_Left']) { h.hold(0.3); h.play(c, { fade: 0 }); for (let i = 0; i < 60; i++) { h.stand(0, 0, 0); h.tick(1 / 60); if (i % 2 === 0) { const A = limits(h, `${look} clip ${c}`); if (/Walk|Idle/.test(c) && i > 30) for (const s in A) seen('clip walk and idle: wrist', A[s].bend, `${look} ${c} ${s}`, 14); } } }
+    h.dispose();
+  }
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, h = new Human('farmer'), base = stand(h), u = h.m.rest['UpperArm.L'].p.y, pops = [];
+  for (let n = 0; n < +g('paths', 60); n++) {
+    const c = [...Array(24)].map(() => rnd() * 6.283), w = [...Array(24)].map(() => 0.5 + rnd()), o = (i, t) => Math.sin(t * w[i] + c[i]), dirs = n % 3;
+    const at = (t) => { const s = { ...base }; for (const [S, k, z] of [['L', 1, 0], ['R', -1, 12]]) { const p = V(k * (0.17 + 0.35 * o(z, t)), u + 0.05 + 0.5 * o(z + 1, t), 0.33 + 0.18 * o(z + 2, t)), n = p.clone().sub(V(k * 0.14, u, 0.05)).normalize().multiplyScalar(+g('wild', 0) ? 0 : 1); s[`hand${S}`] = p.toArray(); if (dirs) { s[`handDir${S}`] = [n.x + o(z + 3, t), n.y + o(z + 4, t), n.z + o(z + 5, t) + 0.01]; s[`palm${S}`] = [o(z + 6, t), o(z + 7, t), o(z + 8, t)]; } if (dirs > 1) s[`elbow${S}`] = [o(z + 9, t), o(z + 10, t), o(z + 11, t)]; } return s; };
+    const look = (t) => { h.pose(rig(h, { x: 0, y: 0, z: 0, yaw: 0 }, at(t))); const o = {}; for (const S of ['L', 'R']) { const W = h.points[`wrist${S}`], A = h.limb[S]; o[`elbow${S}`] = h.points[`elbow${S}`].clone(); o[`wrist${S}`] = W.clone(); o[`fingers${S}`] = W.clone().addScaledVector(A.hd, 0.17); o[`thumb${S}`] = V().crossVectors(A.hd, A.pv).multiplyScalar(0.1).add(W); } return o; };
+    const dt = 1 / 30; let was = look(0); for (let t = dt; t < 5; t += dt) { const now = look(t); for (const k in now) if (now[k].distanceTo(was[k]) > 0.05) { let a = t - dt, b = t, A = was[k], B = now[k]; for (let i = 0; i < 6; i++) { const m = (a + b) / 2, M = look(m)[k]; if (A.distanceTo(M) > M.distanceTo(B)) { b = m; B = M; } else { a = m; A = M; } } const j = A.distanceTo(B); if (j > 0.015) pops.push([+j.toFixed(3), k, `path ${n} t${a.toFixed(3)}`]); } was = now; if (n < 20) { look(t); limits(h, `path ${n} t${t.toFixed(2)}`); } }
+  }
+  pops.sort((a, b) => b[0] - a[0]); const kind = {}; for (const [j, k, w] of pops) { const n = ['place only', 'with hand direction', 'with everything asked'][+w.split(' ')[1] % 3]; (kind[`${n}: ${k.slice(0, -1)}`] ||= []).push(j); } for (const k in kind) kind[k] = `${kind[k].length}, worst ${kind[k][0]}`; if (pops.length) fails.pops = [pops.length, JSON.stringify(kind), ...pops.slice(0, 6).map(String)];
+  const j = rig(h, { x: 0, y: 0, z: 0, yaw: 0 }, { ...base, ...ARMS.fold(u) }), t0 = performance.now(); for (let i = 0; i < 400; i++) h.strike(j, 0.01); const ms = (performance.now() - t0) / 400;
+  return { fails: Object.fromEntries(Object.entries(fails).map(([k, v]) => [k, k === 'pops' ? v : [v.length, ...v.slice(0, 4)]])), worst, msPerPose: +ms.toFixed(3) };
+}
+for (const n of g('off', '').split(',')) if (n) Human.prototype[n] = () => 0; // leave a step of the solver out, to find where a jump comes from
+window.done = g('check') ? await check() : await show();
+</script>

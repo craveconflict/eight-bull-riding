@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8"><title>People check</title><base href="/">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.min.js"}}</script><pre id="out">running</pre>
+<script type="module">
+// Numbers, not looks: whole rides, falls, every scene pose and clip hand-over for every outfit. window.done = { fails, worst }.
+import * as THREE from 'three';
+import { createRide } from '/src/sim.js';
+import { loadAll, Human, OUTFITS, CAST, LIE, SIDES } from '/src/human.js';
+import { Bull } from '/src/bull.js';
+import { Rider, Ragdoll } from '/src/rider.js';
+import { SHEETS, rig } from '/test/people-sheets.js';
+await loadAll(); const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion(), DEG = 180 / Math.PI, fails = {}, worst = {};
+const seen = (k, v, where, max) => { if (!(v <= (worst[k]?.v ?? -Infinity))) worst[k] = { v: +(+v).toFixed(3), where }; if (!(v <= max)) (fails[k] ||= []).push(`${where} ${(+v).toFixed(3)} > ${max}`); };
+const world = (h, n) => h.m.bones[n].getWorldQuaternion(Q()).multiply(h.m.rest[n].q.clone().invert());
+function joints(h, at) {
+  const P = h.points; for (const k in P) if (!isFinite(P[k].x + P[k].y + P[k].z)) seen('NaN', Infinity, `${at} ${k}`, 0);
+  const cq = world(h, 'Chest'), pq = world(h, 'Hips');
+  for (const [s, k] of SIDES) {
+    const r = world(h, `LowerArm.${s}`).invert().multiply(world(h, `Wrist.${s}`)), tw = Math.abs(2 * Math.atan2(r.x, r.w)) * DEG, swing = 2 * Math.acos(Math.min(1, Math.hypot(r.x, r.w))) * DEG; seen('wrist twist against forearm', Math.min(tw, 360 - tw), `${at} ${s}`, 37); seen('wrist bend', swing, `${at} ${s}`, 70);
+    const S = P[`shoulder${s}`], E = P[`elbow${s}`], W = P[`wrist${s}`], d = V().copy(W).sub(S).normalize(), b = V().copy(E).sub(S); b.addScaledVector(d, -b.dot(d)); if (b.length() > 0.02) { b.normalize().applyQuaternion(cq.clone().invert()); seen('elbow points up and in', Math.max(0, b.y) + Math.max(0, -b.x * k), `${at} ${s}`, 1.2); }
+    const a = V().copy(E).sub(S).angleTo(V().copy(W).sub(E)) * DEG; seen('elbow folded', a, `${at} ${s}`, 158);
+    const H = P[`hip${s}`], K = P[`knee${s}`], N = P[`ankle${s}`], l = V().copy(N).sub(H).normalize(), kb = V().copy(K).sub(H); kb.addScaledVector(l, -kb.dot(l)); if (kb.length() > 0.02) { const nat = V(0, 0, 1).applyQuaternion(pq).applyQuaternion(Q().setFromUnitVectors(V(0, -1, 0).applyQuaternion(pq), l)); seen('knee off forward', nat.angleTo(kb) * DEG, `${at} ${s}`, /fall|back|side|front/.test(at) ? 95 : 75); }
+    seen('hand through chest', (() => { const v = V().copy(P[`wrist${s}`]).sub(P.chest).applyQuaternion(cq.clone().invert()); return v.y < 0 && v.y > -0.25 && Math.hypot(v.x / 0.085, v.z / 0.06) < 1 ? 1 : 0; })(), `${at} ${s}`, 0);
+  }
+  if (h.skirt) seen('skirt from pelvis', h.skirt.span(), at, 0.75);
+}
+let who = ''; const low = (h, part) => { const t = V(); let m = 9; who = ''; h.root.updateMatrixWorld(true); h.m.skeleton.update(); const F = [h.m.skeleton.bones.findIndex((b) => b.name === 'Foot.L'), h.m.skeleton.bones.findIndex((b) => b.name === 'Foot.R')]; for (const x of h.m.meshes) if (x.isSkinnedMesh && (part || !/felt|straw/.test(x.name))) { const g = x.geometry.attributes; for (let i = 0; i < g.position.count; i += 2) { if (part && !(F.includes(g.skinIndex.getX(i)) && g.skinWeight.getX(i) > 0.5)) continue; t.fromBufferAttribute(g.position, i); x.applyBoneTransform(i, t); t.applyMatrix4(x.matrixWorld); if (t.y < m) { m = t.y; who = h.m.skeleton.bones[g.skinIndex.getX(i)].name; } } } return m; };
+const looks = [...Object.keys(OUTFITS), ...Object.keys(CAST)], b0 = { x: 0, y: 0, z: 0, yaw: 0.7 };
+for (const look of looks) {
+  const h = new Human(look), len = {}; h.root.updateMatrixWorld(true); for (const n in h.m.bones) len[n] = h.m.bones[n].position.length();
+  for (const n of ['stand', 'joy', 'hug', 'sit', 'sit2', 'kneel', 'reach', 'bad', ...Object.keys(LIE || {})]) { const f = SHEETS[n] || LIE[n]; h.seat = /sit/.test(n) ? 0.46 : 0; for (let i = 0; i < 50; i++) { h.strike(rig(h, b0, f(h, i / 30)), 1 / 30); if (i % 5 === 0) joints(h, `${look} ${n}`); }
+    if (/stand|sit|joy|reach/.test(n)) { h.strike(rig(h, b0, f(h, n === 'joy' ? 0 : 1)), 0.01); const y = low(h, true); seen('sole off the ground', Math.abs(y), `${look} ${n}`, 0.012); } else if (!/hug|bad/.test(n)) { const y = low(h); seen('below ground', -y, `${look} ${n} ${who}`, look === 'doc' ? 0.09 : 0.045); seen('hovering', y, `${look} ${n}`, 0.02); } }
+  // cut straight from standing to sitting, as a scene does: the skirt has to end up over her knees, not round her waist
+  if (h.skirt) { for (let i = 0; i < 20; i++) h.strike(rig(h, b0, SHEETS.stand(h, 0)), 1 / 60); for (let i = 0; i < 60; i++) h.strike(rig(h, b0, SHEETS.sit(h, 0)), 1 / 60); const c = h.points.pelvis, d = V(0, 0, 1).applyAxisAngle(V(0, 1, 0), b0.yaw), p = h.skirt.p; let far = 0; for (let i = 0; i < p.length; i += 3) far = Math.max(far, (p[i] - c.x) * d.x + (p[i + 2] - c.z) * d.z); seen('lap left bare after a cut to sitting', 0.42 - far, look, 0.12); }
+  // a clip after a pose must put every bone back where it belongs
+  h.seat = 0; h.hold(0.3); h.play('Run', { fade: 0 }); for (let i = 0; i < 40; i++) { h.stand(i * 0.05, 0, 0); h.tick(1 / 60); h.lookAt(V(3, 1, 3), 0.8); if (i % 5 === 0 && h.skirt) seen('skirt from pelvis', h.skirt.span(), `${look} run`, 0.75); }
+  for (const n in len) if (!/Root|Body|Foot|PT|Hips/.test(n) && h.m.bones[n].parent.name !== 'Root') seen('bone length after pose, hold, Run', Math.abs(h.m.bones[n].position.length() / Math.max(1e-6, len[n]) - 1), `${look} ${n}`, 0.06);
+  for (const c of ['Walk', 'Idle_Neutral']) { h.play(c, { fade: 0 }); for (let i = 0; i < 30; i++) h.tick(1 / 60); seen('sole off the ground', Math.abs(low(h, true)), `${look} ${c}`, 0.02); }
+  h.stand(0, 0, 0); h.armTo('R', V(-0.2, 1.4, 0.5), 1); h.armTo('L', V(0.3, 1.9, -0.2), 1, V(0, 0, -1)); for (const s of ['L', 'R']) { const r = world(h, `LowerArm.${s}`).invert().multiply(world(h, `Wrist.${s}`)); seen('wrist bend', 2 * Math.acos(Math.min(1, Math.hypot(r.x, r.w))) * DEG, `${look} armTo ${s}`, 70); }
+  h.dispose();
+}
+// rides and falls
+const sc = new THREE.Scene(), key = (v) => (Math.abs(v) < 0.08 ? 0 : -Math.sign(v));
+for (const [i, outfit] of Object.keys(OUTFITS).entries()) for (const grip of ['rope', 'mane', 'horns']) {
+  const kind = ['biscuit', 'taxseason', 'regret'][(i + (grip === 'mane' ? 1 : grip === 'horns' ? 2 : 0)) % 3], ride = createRide({ bull: kind, seed: 3 + i, grip }), s = ride.s, bull = new Bull(kind).addTo(sc), man = new Human(outfit, { cast: i === 1 }), rider = new Rider(man), at = `${outfit} ${grip} ${kind}`; sc.add(man.root); let was = null, F = 0;
+  for (; F < 600 && !s.over; F++) { ride.step({ f: key(s.A + s.Av * 0.2), s: key(s.B + s.Bv * 0.2) }); if (F % 2) continue; s.save = Math.max(0, Math.sin(F * 0.02)) * (F % 300 > 200); if (F % 160 < 20) s.arm = F % 320 < 160 ? 1 : -1; bull.update(s, 1 / 60); rider.update(s, bull, 1 / 60); joints(man, `${at} f${F}`);
+    seen('hand off the grip', man.points.handL.distanceTo(rider.hand), `${at} f${F}`, grip === 'horns' ? 0.32 : 0.07); const c = world(man, 'Chest'), hd = world(man, 'Head'); if (was && F > 40) { seen('chest turn per frame', was[0].angleTo(c), `${at} f${F}`, 0.4); seen('head turn per frame', was[1].angleTo(hd), `${at} f${F}`, 0.32); } was = [c, hd]; }
+  const rag = new Ragdoll(man, V(...s.seatVel).clampLength(0, 5.5).add(V(Math.cos(s.psi) * 2.2, 2.6, -Math.sin(s.psi) * 2.2)), V(Math.sin(s.psi) * -4, 1, Math.cos(s.psi) * -4), rider.j); let t = 0, rest = 9; for (; t < 4; t += 1 / 60) { if (rag.still > 0.35) rest = Math.min(rest, t); rag.update(1 / 60); joints(man, `${at} fall ${t.toFixed(2)}`); }
+  if (rest > 4) (window.stuck ||= {})[at] = Object.fromEntries(Object.entries(rag.p).map(([k, v]) => [k, v.toArray().map((x) => +x.toFixed(2)).join(' ') + ' v' + (v.distanceTo(rag.o[k]) * 120).toFixed(2)])); seen('seconds to lie still', rest, at, 4.1); const y = low(man); seen('below ground', -y, `${at} fall ${who}`, 0.06); seen('hovering', y, `${at} fall`, 0.02); for (const [sd] of SIDES) seen('resting hand height', man.points[`hand${sd}`].y, `${at} ${sd}`, 0.6); man.dispose();
+}
+window.done = { stuck: window.stuck, fails: Object.fromEntries(Object.entries(fails).map(([k, v]) => [k, [v.length, ...v.slice(0, 4)]])), worst }; out.textContent = JSON.stringify(window.done, null, 1);
+</script>
